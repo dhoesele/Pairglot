@@ -1,0 +1,103 @@
+"""Persistent UTF-8 JSON Lines worker for Pairglot."""
+
+import argparse
+import json
+import os
+import sys
+
+from . import PairglotError, Runtime, pin_cores
+from ._validation import read_json
+
+
+def _dispatch(runtime, request):
+    if not isinstance(request, dict):
+        raise ValueError("Expected a JSON object.")
+    op = request.pop("op", None)
+    keys = request.keys()
+    load_keys = {"path", "max_input_length", "max_decoding_length"}
+    if op == "load" and "path" in keys and keys <= load_keys:
+        path = request["path"]
+        if not isinstance(path, str) or not path or "\0" in path:
+            raise ValueError("Expected a local archive path.")
+        return runtime.load(**request)
+    if op == "translate" and keys == {"text", "source", "target"}:
+        return runtime.translate(**request)
+    if op == "unload" and keys == {"source", "target"}:
+        return runtime.unload(**request)
+    if op == "is_loaded" and keys == {"source", "target"}:
+        return runtime.is_loaded(**request)
+    if op == "loaded_pairs" and not keys:
+        return runtime.loaded_pairs()
+    if op == "close" and not keys:
+        return runtime.close()
+    raise ValueError("Unknown operation or incorrect request fields.")
+
+
+def _reply(runtime, line):
+    try:
+        request = read_json(line)
+        closing = isinstance(request, dict) and request.get("op") == "close"
+        result = _dispatch(runtime, request)
+        return {"ok": True, "result": result}, closing
+    except (UnicodeError, json.JSONDecodeError, RecursionError):
+        code, message = "InvalidRequest", "Expected one UTF-8 JSON object per line."
+    except ValueError as exc:
+        code, message = "InvalidRequest", str(exc)
+    except PairglotError as exc:
+        code, message = type(exc).__name__, str(exc)
+    except TimeoutError:
+        code, message = "TimeoutError", "Model is still loaded. Retry unloading it."
+    except FileNotFoundError:
+        code, message = "ModelNotFound", "Local model file not found."
+    except OSError:
+        code, message = "IOError", "Could not access a local file."
+    except ExceptionGroup:
+        code, message = "CleanupError", "Model cleanup failed. Retry close."
+    except Exception:
+        code, message = "InternalError", "Worker operation failed."
+    return {"ok": False, "error": {"code": code, "message": message}}, False
+
+
+def _serve(runtime, source, destination):
+    for line in source:
+        reply, closing = _reply(runtime, line)
+        data = json.dumps(reply, ensure_ascii=False, allow_nan=False)
+        destination.write(data.encode("utf-8") + b"\n")
+        destination.flush()
+        del line, reply, data
+        if closing:
+            break
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="pairglot", description=__doc__)
+    commands = parser.add_subparsers(required=True)
+    worker = commands.add_parser("worker", help="Serve JSON Lines on stdin")
+    cpu = worker.add_mutually_exclusive_group()
+    cpu.add_argument("--threads", type=int, default=1, help="Inference threads (default 1)")
+    cpu.add_argument("--cores", type=int, help="Pin to N distinct Linux cores and use N threads")
+    worker.add_argument("--direct-only", action="store_true", help="Disable the English pivot")
+    worker.add_argument("--presegmented", action="store_true", help="One segment per line")
+    args = parser.parse_args()
+    try:
+        if args.cores is not None:
+            pin_cores(args.cores)
+            args.threads = args.cores
+        runtime = Runtime(
+            threads=args.threads, via_english=not args.direct_only, split=not args.presegmented
+        )
+    except (ValueError, RuntimeError, OSError) as exc:
+        parser.error(str(exc))
+    os.environ["OMP_NUM_THREADS"] = os.environ["MKL_NUM_THREADS"] = str(args.threads)
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    try:
+        with runtime:
+            _serve(runtime, sys.stdin.buffer, sys.stdout.buffer)
+    except ExceptionGroup:
+        print("Failed to release one or more models on shutdown.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

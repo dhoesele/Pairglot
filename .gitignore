@@ -1,0 +1,35 @@
+.venv*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+build/
+dist/
+wheelhouse/
+*.whl
+
+# Local models, training data and measurement output
+*.argosmodel
+model.bin
+sentencepiece.model
+models/
+runs/
+*.csv
+*.jsonl
+
+# Private configuration and scratch files
+.env
+.env.*
+!.env.example
+.aws/
+*.key
+*.pem
+*_HANDOFF.md
+*.log
+*.tmp
+*~
+.DS_Store

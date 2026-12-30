@@ -1,0 +1,22 @@
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "pairglot"
+version = "0.1.0"
+description = "Offline CPU translation with explicit model residency and token scores"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "ctranslate2>=4.9.5,<5",
+    "sentencepiece>=0.2.3,<0.3",
+]
+
+[project.scripts]
+pairglot = "pairglot.__main__:main"
+
+[tool.uv.build-backend]
+source-include = ["tests/*.py", "tools/*.py", "docs/*.md"]
