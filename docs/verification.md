@@ -1,9 +1,9 @@
 # Verifying Pairglot
 
-**TLDR** One resident English → German model served 100,000 distinct scored
-requests after warmup. Process RSS and anonymous memory each grew by 88 KiB.
-The last three samples were identical. The run used one engine and tokenizer
-throughout, without recycling or forced garbage collection.
+With default splitting, one English → German model served 100,000 distinct
+scored requests after warmup. RSS grew by 64 KiB. A separate splitter run
+processed 8,192,000 unique words. RSS grew by 32 MiB and the live vocabulary
+stayed at 262 lexemes. Neither run recycled the process or forced collection.
 
 These are functional tests on tiny local fixtures. They do not establish
 translation quality, production throughput or peak memory with large models.
@@ -19,8 +19,13 @@ unset PAIRGLOT_EN_DE PAIRGLOT_ES_EN PAIRGLOT_DE_EN
 PYTHONPATH=src python -B -m unittest discover -s tests -t . -v
 ```
 
-For distribution and native checks, use a matching local dependency wheel
-directory as described in the [installation instructions](../README.md#install-offline).
+The standard-library stand-ins supply explicit sentence offsets. With spaCy
+and `xx_sent_ud_sm` installed, `tests/test_splitter.py` also exercises real
+multilingual boundaries and checks for retained lexemes and strings.
+
+For distribution and native checks, use Python 3.13 or later. Prepare the
+dependency wheels and the separately verified `splitter/xx_sent_ud_sm`
+wheel as described in the [installation instructions](../README.md#install-offline).
 The following commands use a Linux shell and uv 0.11.26. The build uses uv's
 built-in backend. The archive names stand for local Pairtrain test exports.
 
@@ -29,11 +34,13 @@ uv build --offline --no-index
 python tools/check_dist.py
 python -m venv .venv-check
 . .venv-check/bin/activate
-python -m pip install --no-index --no-cache-dir --find-links=wheelhouse dist/pairglot-0.1.0-py3-none-any.whl
+python -m pip install --no-index --no-cache-dir --find-links=wheelhouse dist/pairglot-0.1.0-py3-none-any.whl &&
+python -m pip install --no-index --no-deps splitter/xx_sent_ud_sm-3.8.0-py3-none-any.whl &&
 python -m pip check
 uv pip compile --offline --no-index --find-links=wheelhouse --only-binary=:all: pyproject.toml
 uv pip tree --python .venv-check/bin/python
 
+# Set only the paths for available local fixtures.
 export PAIRGLOT_EN_DE="$PWD/models/en-de.argosmodel"
 export PAIRGLOT_ES_EN="$PWD/models/es-en.argosmodel"
 export PAIRGLOT_DE_EN="$PWD/models/de-en.argosmodel"
@@ -49,6 +56,42 @@ audit events. The worker inherits the filter. Dependency installation was
 tested separately. During a no-index installation, pip 26.1.2's bundled
 urllib3 probed local IPv6 support. Installation succeeded with socket
 creation denied.
+
+When spaCy imports urllib3, it can also probe IPv6 support. The filter
+denies IPv6 socket creation with `EPERM` and verifies that denial separately.
+It still terminates other socket creation and connection attempts. The
+library audit allows at most one denied IPv6 stream socket probe. Both worker
+modes are checked against their library results across malformed input,
+unload and reload. The check fails if the empty home or cache gains any files.
+An environment that kills the process on every `socket` syscall will also
+kill this import probe before the worker can translate.
+
+## Splitter verification
+
+The wheel, source distribution and `pyproject.toml` agree on Python
+`>=3.13` and all four dependency ranges. On x86-64 Linux, the installed
+wheel and offline worker passed with CPython 3.13.14, 3.14.6 and 3.15.0.
+Python 3.13 checks covered spaCy 3.8.14 and 3.8.21 with preshed 3.0.16.
+Before installing `xx_sent_ud_sm`, the default worker returned a recoverable
+`TranslationError` naming the model and the presegmented worker translated.
+
+The reference was a separate `spacy.load("xx_sent_ud_sm", exclude=["parser"])`
+with `sentencizer` appended after `senter`. On 192 fresh inputs across 24
+languages, the segments sent to the tokenizer matched the reference's
+nonblank, stripped sentence texts. The checks covered 216 nonblank lines
+and 407 sentences, including punctuation, quotes, tabs, leading spaces and
+Unicode line breaks. Translation stand-ins verified whitespace restoration
+and reuse of the first segmentation on 184 two-step routes.
+
+The exact Argos fork and its prior transcript and synthetic comparison sets
+were unavailable. Native tests used the English → German and German →
+English exports. The Spanish → English fixture was unavailable, so the
+native Spanish → English → German test was skipped. A separate native check
+gave a temporary copy of the German → English fixture the source code
+`de-AT` and routed it through English to German. The two step scores and
+the translated segments matched direct calls with the same boundaries.
+
+## Earlier runtime checks before spaCy
 
 With all three fixtures, Linux sysfs topology, two allowed physical cores and
 a pair of allowed sibling threads, **55 tests passed with no skips**. Without
@@ -150,7 +193,61 @@ counter, threads, open descriptors, weakly referenced live objects, and actual
 constructor, translation and scoring calls. The final sample follows a short
 delay for exiting threads after close.
 
-### Measurements from the installed wheel
+### Measurements with the default splitter
+
+On CPython 3.14.6 with spaCy 3.8.21, preshed 3.0.16 and `xx_sent_ud_sm`
+3.8.0, the installed wheel used 51,392 KiB RSS after loading the small
+English → German model. After 20 warmup requests, RSS was 364,496 KiB.
+It reached 364,560 KiB at 100,000 distinct requests and 160,736 KiB after
+close. There was one engine, one tokenizer and one translation and scoring
+batch per request. All samples after warmup contained 262 live lexemes
+and 1,056,115 strings. Use `--presegmented` to measure without spaCy.
+
+To isolate vocabulary growth, run the splitter without a translation engine.
+Each nonblank line has its own [spaCy memory zone](https://spacy.io/usage/memory-management).
+Only integer character offsets leave the zone. Count live lexemes by iteration
+because `len(nlp.vocab)` also counts lexemes removed at zone exit.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -I -B - <<'PY'
+from pathlib import Path
+from pairglot import pin_cores
+from pairglot._inference import _parts, load_splitter
+
+pin_cores(1)
+nlp = load_splitter()
+for _ in range(20):
+    _parts(" ".join(f"pgwarm{j:08x}" for j in range(256)), nlp)
+
+def sample(words):
+    lines = Path("/proc/self/smaps_rollup").read_text().splitlines()
+    rss = int(next(line.split()[1] for line in lines if line.startswith("Rss:")))
+    counts = sum(1 for _ in nlp.vocab), len(nlp.vocab.strings)
+    print(words, rss, *counts, flush=True)
+    return counts
+
+baseline = sample(0)
+for i in range(32000):
+    line = " ".join(f"pg{j:08x}" for j in range(256*i, 256*(i+1)))
+    assert "".join(_parts(line, nlp)) == line
+    if (i+1) % 1000 == 0:
+        assert line.split()[0] not in nlp.vocab
+        assert line.split()[-1] not in nlp.vocab.strings
+        assert sample(256*(i+1)) == baseline
+PY
+```
+
+Both splitter runs used preshed 3.0.16 and `xx_sent_ud_sm` 3.8.0. RSS
+stayed flat from the 768,000-word sample through 8,192,000 words. Live
+lexeme and string counts stayed at 262 and 1,056,115. These measurements
+depend on the allocator, environment and workload.
+
+| Python | spaCy | Warm RSS (KiB) | Final RSS (KiB) | Change |
+| --- | --- | ---: | ---: | ---: |
+| 3.13.14 | 3.8.14 | 340,024 | 372,792 | +32 MiB |
+| 3.14.6 | 3.8.21 | 344,100 | 376,868 | +32 MiB |
+
+### Earlier measurements before spaCy
 
 The English → German weight files were 1,755,188 and 12,150,987 bytes.
 The auxiliary Spanish → English model used 1,756,228 bytes of weights.
@@ -185,13 +282,8 @@ guarantee an immediate RSS drop or rule out growth with other workloads.
 
 ## Runtime dependencies
 
-There are two direct dependencies. The local binary-only resolution contained
-four packages excluding Pairglot and installation tools.
-
-```text
-pairglot 0.1.0
-├── ctranslate2 4.9.5
-│   ├── numpy 2.6.0
-│   └── pyyaml 6.0.5
-└── sentencepiece 0.2.3
-```
+Pairglot declares CTranslate2, SentencePiece, spaCy and preshed. The memory
+runs used CTranslate2 4.9.5, SentencePiece 0.2.3, spaCy 3.8.21, preshed
+3.0.16 and NumPy 2.6.0. The separate `xx_sent_ud_sm` 3.8.0 model wheel is
+needed for default splitting. No Argos Translate, Sacremoses or pySBD
+installation is required.

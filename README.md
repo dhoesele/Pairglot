@@ -9,6 +9,10 @@ Pairglot reads Pairtrain exports directly. It runs independently of Argos
 Translate and the training tools. There is no model index, automatic download,
 network translation, telemetry, request cache or automatic eviction.
 
+For default sentence splitting, [install the multilingual spaCy model
+offline](#install-the-sentence-model-separately) alongside Pairglot. For
+presegmented input, use `Runtime(split=False)` or `pairglot worker --presegmented`.
+
 ## Use it in Python
 
 ```python
@@ -34,7 +38,7 @@ Independent runtimes own separate copies of their models.
 
 | Operation | Behavior |
 | --- | --- |
-| `Runtime(threads=1, via_english=True, split=True)` | Starts empty. Only `load` creates a resident model. |
+| `Runtime(threads=1, via_english=True, split=True)` | Starts empty. Only `load` creates a resident translation direction. |
 | `load(path, max_input_length=1024, max_decoding_length=256)` | Eagerly loads one direction. Repeating the same absolute path returns the existing pair, even if the file changed. Unload first to change the file or limits. A different path for a resident pair raises `ModelConflict`. |
 | `is_loaded(source, target)`, `loaded_pairs()` | Inspect direct residents. The snapshot is a tuple of pairs in load order. |
 | `translate(text, source, target)` | Returns a plain dictionary described by the `Translation` type. A missing route raises `RouteUnavailable`. |
@@ -75,11 +79,19 @@ An illustrative two-step result, with scores rounded for display, looks like thi
 - Blank input and identical languages preserve the input exactly, even with no
   models loaded. The route is `[source]`, the score is `None` (JSON `null`)
   and `step_scores` is empty.
-- The default splitter uses line breaks, `. ! ?` followed by whitespace, and
-  `。！？` with or without whitespace. Abbreviations, decimal punctuation and
-  quotes can confuse it. Use `split=False` for one segment per line. Both modes
-  preserve line endings, blank lines, margins and separator whitespace. SentencePiece
-  may normalize whitespace inside a segment. A pivot keeps the original boundaries.
+- By default, Pairglot runs spaCy on each nonblank line before trimming it.
+  Every language uses `xx_sent_ud_sm` with the parser excluded and the trained
+  `senter` before `sentencizer`. The first request that needs inference and
+  has a valid route loads one pipeline. All directions share it under the
+  runtime lock. Unloading the last direction or closing the runtime releases it.
+  If the local pipeline is missing, `translate` raises a recoverable
+  `TranslationError` naming `xx_sent_ud_sm`. Pairglot never downloads a model
+  or substitutes a different splitter.
+- Use `split=False` for one segment per nonblank line without importing spaCy.
+  Both modes preserve line endings (including CRLF and Unicode separators),
+  blank lines, margins and whitespace between segments. SentencePiece may
+  normalize whitespace inside a segment. A pivot splits the original text
+  once and keeps those boundaries for both steps.
 - Set per-model limits on `load` to suit the model. The defaults allow 1,024
   source pieces per segment and 256 decoding steps including any prefix and
   end token. An oversized input, incomplete output, failed decode or invalid
@@ -125,7 +137,8 @@ The next line can use the same models. Other codes include `InvalidRequest`,
 `ModelNotFound`, `InvalidPackage`, `UnsupportedPackage`, `ModelConflict`,
 `TranslationError`, `TimeoutError`, `RuntimeClosed`, `CleanupError`, `IOError`
 and `InternalError`. Startup and shutdown diagnostics go to stderr.
-Use `--direct-only` to disable pivoting and `--presegmented` for line splitting.
+The worker uses the same multilingual splitter by default. Use `--direct-only`
+to disable pivoting and `--presegmented` to skip spaCy and translate by line.
 
 ## CPU budget and placement
 
@@ -147,7 +160,13 @@ alone. Use an OS-managed CPU set when external enforcement is required.
 
 ## Install offline
 
-Use Python 3.11 or later with compatible CTranslate2 and SentencePiece wheels.
+**Pairglot requires Python 3.13 or later.** Use compatible CTranslate2,
+SentencePiece, spaCy and preshed wheels. The `preshed>=3.0.16` minimum
+matters for memory use when processing many unique words in spaCy memory zones.
+In a [local measurement](docs/verification.md#measurements-with-the-default-splitter),
+the first translations with spaCy added about 306 MiB of RSS to a process
+that already held an English → German model.
+
 On a connected preparation machine matching the target OS, architecture and
 Python version, build the local project and collect its dependency wheels.
 
@@ -161,6 +180,30 @@ machine. In a fresh virtual environment, install from that directory.
 
 ```sh
 python -m pip install --no-index --find-links=wheelhouse pairglot==0.1.0
+python -m pip check
+```
+
+### Install the sentence model separately
+
+The Pairglot wheel and the translation archives do not include
+[`xx_sent_ud_sm` 3.8.0](https://github.com/explosion/spacy-models/releases/tag/xx_sent_ud_sm-3.8.0).
+For default splitting, obtain the model wheel on the preparation machine.
+You can skip this step if you always use presegmented input.
+
+```sh
+python -m pip download --only-binary=:all: --no-deps --dest splitter \
+  https://github.com/explosion/spacy-models/releases/download/xx_sent_ud_sm-3.8.0/xx_sent_ud_sm-3.8.0-py3-none-any.whl
+```
+
+Copy the `splitter` directory to the disconnected machine. Verify the
+release checksum and install the model into the same environment as Pairglot.
+
+```sh
+(
+  cd splitter &&
+  echo '1b5fb9321723b395f76458d2a13b7a3673c537eb58c0a9df3778f4e0950180b4  xx_sent_ud_sm-3.8.0-py3-none-any.whl' | sha256sum --strict -c - &&
+  python -m pip install --no-index --no-cache-dir --no-deps ./xx_sent_ud_sm-3.8.0-py3-none-any.whl
+) &&
 python -m pip check
 ```
 

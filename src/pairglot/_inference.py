@@ -6,9 +6,52 @@ import re
 from ._validation import valid_text
 from .errors import TranslationError
 
-_NEWLINE = r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]"
-_LINES = re.compile(rf"({_NEWLINE})")
-_SENTENCES = re.compile(rf"({_NEWLINE}|(?<=[.!?])\s+|(?<=[。！？])\s*)")
+_LINES = re.compile(r"(\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029])")
+
+
+def load_splitter():
+    """Load the local multilingual pipeline only when a runtime needs it."""
+    try:
+        import spacy
+
+        nlp = spacy.load("xx_sent_ud_sm", exclude=["parser"])
+        if "senter" not in nlp.pipe_names:
+            raise ValueError("Missing trained sentence recognizer.")
+        # Keep the trained senter first. The sentencizer fills unset boundaries.
+        nlp.add_pipe("sentencizer")
+    except Exception:
+        raise TranslationError(
+            "Could not load the sentence splitter. Install spaCy and xx_sent_ud_sm 3.8.0 locally."
+        ) from None
+    return nlp
+
+
+def _parts(text, nlp):
+    lines = _LINES.split(text)
+    if nlp is None:
+        return lines
+
+    parts = []
+    for line in lines:
+        if not line or line.isspace():
+            parts.append(line)
+            continue
+        try:
+            # Only character offsets may outlive the zone, never Docs or Spans.
+            with nlp.memory_zone():
+                starts = [sent.start_char for sent in nlp(line).sents]
+        except Exception:
+            raise TranslationError("Could not split a line with xx_sent_ud_sm.") from None
+        if not starts:
+            raise TranslationError("xx_sent_ud_sm returned no sentences for a nonblank line.")
+
+        # Slice up to the next start so even whitespace omitted by spaCy survives.
+        start = 0
+        for end in starts[1:]:
+            parts.append(line[start:end])
+            start = end
+        parts.append(line[start:])
+    return parts
 
 
 def _segment(model, source):
@@ -65,8 +108,8 @@ def _step(model, segments):
     return output, math.exp(math.fsum(sums) / count)
 
 
-def translate_steps(text, route, models, split):
-    parts = (_SENTENCES if split else _LINES).split(text)
+def translate_steps(text, route, models, nlp):
+    parts = _parts(text, nlp)
     segments = [part.strip() for part in parts if part and not part.isspace()]
     scores = []
     for pair in zip(route, route[1:]):

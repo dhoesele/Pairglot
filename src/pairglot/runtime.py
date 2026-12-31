@@ -5,7 +5,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Self, TypedDict
 
-from ._inference import translate_steps
+from ._inference import load_splitter, translate_steps
 from ._model import Model, load_model
 from ._validation import positive_int, valid_code, valid_text
 from .errors import RouteUnavailable, RuntimeClosed
@@ -36,6 +36,7 @@ class Runtime:
         self._threads = threads
         self._via_english = via_english
         self._split = split
+        self._nlp = None
         self._models: dict[tuple[str, str], Model] = {}
         self._closed = False
         self._lock = Lock()
@@ -98,13 +99,17 @@ class Runtime:
             if source == target or not text or text.isspace():
                 return dict(text=text, score=None, route=[source], step_scores=[])
             route = self._route(source, target)
-            return translate_steps(text, route, self._models, self._split)
+            if self._split and self._nlp is None:
+                self._nlp = load_splitter()
+            return translate_steps(text, route, self._models, self._nlp)
 
     def _unload(self, pair):
         if pair not in self._models:
             return False
         self._models[pair].release()
         del self._models[pair]
+        if not self._models:
+            self._nlp = None
         return True
 
     def unload(self, source: str, target: str) -> bool:
@@ -116,6 +121,7 @@ class Runtime:
         """Stop serving requests and attempt to release every remaining direction."""
         with self._lock:
             self._closed = True
+            self._nlp = None
             errors = []
             for pair in tuple(self._models):
                 try:

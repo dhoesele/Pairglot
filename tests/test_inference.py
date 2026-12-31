@@ -20,7 +20,10 @@ class Text(ModelTest):
     def test_unicode_spacing_line_endings_and_punctuation(self):
         model = self.load()
         model.engine.generate = lambda words: [f"[{words[0]}]"]
-        text = ' \tHéllo_world!  3.14?\t“Qué?” ok.\r\n \r\n\n你好。猫！　犬？\r  Tschüss. \t'
+        first = ' \tHéllo_world!  3.14?\t“Qué?” ok.'
+        self.boundaries[first] = (0, first.index("3.14"), first.index("“"))
+        self.boundaries["你好。猫！　犬？"] = (0, 3, 6)
+        text = first + '\r\n \r\n\n你好。猫！　犬？\r  Tschüss. \t'
         result = self.runtime.translate(text, "en", "de")
         self.assertEqual(
             result["text"],
@@ -101,6 +104,7 @@ class Scores(ModelTest):
         score.assert_called_once()
 
     def test_geometric_token_weighting_eos_and_pivot_order(self):
+        self.boundaries["Uno. Dos."] = (0, 5)
         first = self.load("es", "en")
         second = self.load()
         first.engine.generate = lambda source: ["One."] if source == ["Uno."] else ["T", "wo", "."]

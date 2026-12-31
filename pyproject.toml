@@ -7,12 +7,15 @@ name = "pairglot"
 version = "0.1.0"
 description = "Offline CPU translation with explicit model residency and token scores"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "ctranslate2>=4.9.5,<5",
     "sentencepiece>=0.2.3,<0.3",
+    "spacy>=3.8.14,<3.9",
+    # Older preshed builds retain more memory across spaCy memory zones.
+    "preshed>=3.0.16,<3.1",
 ]
 
 [project.scripts]

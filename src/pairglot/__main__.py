@@ -77,7 +77,7 @@ def main():
     cpu.add_argument("--threads", type=int, default=1, help="Inference threads (default 1)")
     cpu.add_argument("--cores", type=int, help="Pin to N distinct Linux cores and use N threads")
     worker.add_argument("--direct-only", action="store_true", help="Disable the English pivot")
-    worker.add_argument("--presegmented", action="store_true", help="One segment per line")
+    worker.add_argument("--presegmented", action="store_true", help="One segment per line, skip spaCy")
     args = parser.parse_args()
     try:
         if args.cores is not None:

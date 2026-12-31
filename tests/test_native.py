@@ -40,14 +40,18 @@ class Native(unittest.TestCase):
             del model
             path.unlink()
             self.assertEqual(runtime.load(path), pair)
+            self.assertIsNone(runtime._nlp)
             first = runtime.translate("The car is red.", *pair)
+            splitter = weakref.ref(runtime._nlp)
             self.assertTrue(first["text"] and 0 <= first["score"] <= 1)
             for i in range(1000):
                 result = runtime.translate(f"The car is red ax{i:08x}.", *pair)
                 self.assertEqual(result["route"], ["en", "de"])
                 self.assertEqual(result["step_scores"], [result["score"]])
             self.assertEqual((engines.call_count, tokenizers.call_count), (1, 1))
+            self.assertIs(runtime._nlp, splitter())
             self.assertTrue(runtime.unload(*pair))
+            self.assertIsNone(splitter())
             self.assertTrue(all(ref() is None for ref in handles))
             self.assertFalse(runtime.unload(*pair))
             with self.assertRaises(RouteUnavailable):

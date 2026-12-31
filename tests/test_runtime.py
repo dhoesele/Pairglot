@@ -204,11 +204,13 @@ class Routes(ModelTest):
         self.assertEqual(first.engine.translations, 0)
         r.unload("es", "de")
         self.assertFalse(r.is_loaded("es", "de"))
+        self.boundaries["  Hola.\t Adiós!  "] = (0, 9)
         result = r.translate("  Hola.\t Adiós!  ", "es", "de")
         self.assertEqual(result["route"], ["es", "en", "de"])
         self.assertEqual(result["text"], "  Deutsch\t Deutsch  ")
         self.assertEqual(first.tokenizer.encoded, ["Hola.", "Adiós!"])
         self.assertEqual(second.tokenizer.encoded, ["English. Still one segment!"] * 2)
+        self.assertEqual(r._nlp.lines, ["Hola.", "Hola.", "  Hola.\t Adiós!  "])
         self.assertTrue(r.unload("en", "de"))
         with self.assertRaises(RouteUnavailable):
             r.translate("Hola", "es", "de")

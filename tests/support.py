@@ -3,10 +3,11 @@
 import json
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from pairglot import Runtime
@@ -46,6 +47,41 @@ class Tokenizer:
     def decode_pieces(self, pieces):
         self.decoded.append(pieces)
         return "".join(pieces)
+
+
+class Splitter:
+    """Supply explicit offsets so model-free tests don't predict spaCy's output."""
+
+    def __init__(self, boundaries):
+        self.boundaries = boundaries
+        self.pipe_names = ["senter"]
+        self.lines = []
+        self.in_zone = False
+        self.zones = 0
+
+    def add_pipe(self, name):
+        self.pipe_names.append(name)
+
+    @contextmanager
+    def memory_zone(self):
+        assert not self.in_zone
+        self.in_zone = True
+        self.zones += 1
+        try:
+            yield
+        finally:
+            self.in_zone = False
+
+    def __call__(self, line):
+        assert self.in_zone
+        self.lines.append(line)
+
+        def sentences():
+            for start in self.boundaries.get(line, (0,)):
+                assert self.in_zone
+                yield SimpleNamespace(start_char=start)
+
+        return SimpleNamespace(sents=sentences())
 
 
 class Engine:
@@ -89,7 +125,11 @@ class ModelTest(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.native = SimpleNamespace(Translator=Engine)
         self.spm = SimpleNamespace(SentencePieceProcessor=Tokenizer)
-        self.enterContext(patch.dict(sys.modules, ctranslate2=self.native, sentencepiece=self.spm))
+        self.boundaries = {}
+        self.spacy = SimpleNamespace(load=Mock(side_effect=lambda *a, **kw: Splitter(self.boundaries)))
+        self.enterContext(patch.dict(
+            sys.modules, ctranslate2=self.native, sentencepiece=self.spm, spacy=self.spacy
+        ))
         self.runtime = self.enterContext(Runtime())
 
     def archive(self, source="en", target="de", **meta):

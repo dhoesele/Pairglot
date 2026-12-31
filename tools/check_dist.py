@@ -1,6 +1,5 @@
 """Compare the built wheel and sdist with the intended public source files."""
 
-import re
 import sys
 import tarfile
 import tomllib
@@ -12,6 +11,14 @@ from zipfile import ZipFile
 def check(dist):
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    dependencies = sorted(project["dependencies"])
+
+    def check_metadata(contents):
+        fields = BytesParser().parsebytes(contents, headersonly=True)
+        assert fields["Requires-Python"] == project["requires-python"], fields["Requires-Python"]
+        requirements = fields.get_all("Requires-Dist", [])
+        assert sorted(requirements) == dependencies, requirements
+
     stem = f"pairglot-{project['version']}"
     info = f"{stem}.dist-info"
     package = {p.relative_to(root / "src").as_posix(): p for p in (root / "src/pairglot").glob("*.py")}
@@ -30,19 +37,18 @@ def check(dist):
         for name, path in package.items():
             assert wheel.read(name) == path.read_bytes(), name
         assert wheel.read(f"{info}/licenses/LICENSE") == (root / "LICENSE").read_bytes()
-        contents = wheel.read(f"{info}/METADATA")
-        requirements = BytesParser().parsebytes(contents).get_all("Requires-Dist")
-        names = sorted(re.split(r"[^a-zA-Z0-9_-]", req)[0] for req in requirements)
-        assert names == ["ctranslate2", "sentencepiece"], requirements
+        check_metadata(wheel.read(f"{info}/METADATA"))
 
     with tarfile.open(dist / f"{stem}.tar.gz") as sdist:
         expected = {f"{stem}/{key}" for key in source} | {f"{stem}/PKG-INFO"}
         actual = [f.name for f in sdist if not f.isdir()]
         assert sorted(actual) == sorted(expected), "Unexpected source distribution contents"
+        check_metadata(sdist.extractfile(f"{stem}/PKG-INFO").read())
         for name, path in source.items():
             item = sdist.getmember(f"{stem}/{name}")
             assert item.isfile() and sdist.extractfile(item).read() == path.read_bytes(), name
-    print(f"{stem} wheel and sdist match the public files and declare {' and '.join(names)}.")
+    print(f"{stem} wheel and sdist match the public files and require Python {project['requires-python']}.")
+    print("Declared dependencies", *dependencies, sep="\n  ")
 
 
 if __name__ == "__main__":

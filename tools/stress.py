@@ -45,6 +45,10 @@ def sample(stage, n, start, counts, live, runtime):
         if line.startswith(("Rss:", "Anonymous:")):
             name, value, _ = line.split()
             memory[name[:-1].lower() + "_kib"] = int(value)
+    if runtime._nlp is not None:
+        vocab = runtime._nlp.vocab
+        # len(vocab) includes transient lexemes discarded at zone exit.
+        memory.update(live_lexemes=sum(1 for _ in vocab), strings=len(vocab.strings))
     # Exclude the transient descriptor that listdir itself opens.
     fds = sum(os.path.exists(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd"))
     print(json.dumps(dict(
@@ -66,9 +70,12 @@ def check_result(result, expected_steps):
 def run(args):
     cpus = pin_cores(1)
     os.environ["OPENBLAS_NUM_THREADS"] = os.environ["OMP_NUM_THREADS"] = "1"
-    versions = {name: version(name) for name in ("ctranslate2", "sentencepiece", "numpy", "pyyaml")}
+    packages = ["ctranslate2", "sentencepiece", "numpy", "pyyaml"]
+    if not args.presegmented:
+        packages.extend(["spacy", "preshed", "xx_sent_ud_sm"])
+    versions = {name: version(name) for name in packages}
     print(json.dumps(dict(
-        case=args.case, count=args.count, warmup=args.warmup, seed=args.seed,
+        case=args.case, count=args.count, warmup=args.warmup, seed=args.seed, split=not args.presegmented,
         python=platform.python_version(), platform=platform.system(), kernel=platform.release(),
         arch=platform.machine(), cpus=sorted(cpus), versions=versions,
     )), flush=True)
@@ -79,7 +86,7 @@ def run(args):
     cycles = args.case == "cycles"
     pivot = args.case == "pivot"
     start = time.monotonic()
-    with Runtime(threads=1) as runtime:
+    with Runtime(threads=1, split=not args.presegmented) as runtime:
         sample("empty", 0, start, counts, live, runtime)
         if args.other:
             other = runtime.load(args.other)
@@ -91,6 +98,7 @@ def run(args):
                 if other[1] != "en" or pair[0] != "en" or other[0] == pair[1]:
                     raise ValueError("Use an English source archive and a matching English target --other.")
                 pair = other[0], pair[1]
+            sample("loaded", 0, start, counts, live, runtime)
         for i in range(args.count + args.warmup):
             if cycles:
                 pair = runtime.load(args.archive)
@@ -132,6 +140,7 @@ if __name__ == "__main__":
     parser.add_argument("--other", type=Path, help="Spanish to English archive for pivot or cycles")
     parser.add_argument("--count", type=int, required=True, help="Measured requests or load cycles")
     parser.add_argument("--warmup", type=int, default=20)
+    parser.add_argument("--presegmented", action="store_true", help="Measure without spaCy")
     parser.add_argument("--every", type=int, help="Sample interval (default roughly ten samples)")
     parser.add_argument("--seed", type=int, default=17)
     options = parser.parse_args()

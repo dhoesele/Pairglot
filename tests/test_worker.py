@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pairglot import RuntimeClosed, _cpu, pin_cores
-from pairglot.__main__ import _reply, _serve
+from pairglot.__main__ import _reply, _serve, main
 from tests.support import ModelTest
 
 
@@ -71,7 +71,7 @@ env = dict(os.environ)
 mask = os.sched_getaffinity(0) if hasattr(os, 'sched_getaffinity') else None
 import pairglot
 with pairglot.Runtime(threads=2):
-    assert not {'numpy', 'ctranslate2', 'sentencepiece'}.intersection(sys.modules)
+    assert not {'numpy', 'ctranslate2', 'sentencepiece', 'spacy', 'xx_sent_ud_sm'}.intersection(sys.modules)
 assert env == dict(os.environ)
 if mask:
     assert mask == os.sched_getaffinity(0)
@@ -80,6 +80,35 @@ if mask:
 
 
 class Protocol(ModelTest):
+    def test_worker_default_splits_and_presegmented_skips_spacy(self):
+        self.boundaries["One. Two."] = (0, 5)
+        requests = [
+            dict(op="load", path=str(self.archive())),
+            dict(op="translate", text="One. Two.\r\n\nThree.", source="en", target="de"),
+            dict(op="close"),
+        ]
+        data = b"".join(json.dumps(item).encode() + b"\n" for item in requests)
+        for flags, pieces in (
+            ([], ["One.", "Two.", "Three."]),
+            (["--presegmented"], ["One. Two.", "Three."]),
+        ):
+            output = io.BytesIO()
+            tokenizer = self.spm.SentencePieceProcessor(model_proto=b"tokenizer")
+            with (
+                self.subTest(flags=flags),
+                patch.dict(os.environ),
+                patch.object(sys, "argv", ["pairglot", "worker", *flags]),
+                patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(data))),
+                patch.object(sys, "stdout", SimpleNamespace(buffer=output)),
+                patch.object(self.spm, "SentencePieceProcessor", return_value=tokenizer),
+            ):
+                self.assertEqual(main(), 0)
+                replies = list(map(json.loads, output.getvalue().splitlines()))
+                self.assertEqual([reply["ok"] for reply in replies], [True, True, True])
+                self.assertEqual(tokenizer.encoded, pieces)
+                self.assertEqual(self.spacy.load.call_count, int(not flags))
+                self.spacy.load.reset_mock()
+
     def test_json_lines_recovery_unicode_explicit_close(self):
         path = self.archive()
         request = dict(op="translate", source="en", target="de", text="Héllo.\r\n你好！")
