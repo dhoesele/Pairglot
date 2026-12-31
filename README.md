@@ -202,19 +202,28 @@ In a [local measurement](docs/verification.md#measurements-with-the-default-spli
 the first translations with spaCy added about 306 MiB of RSS to a process
 that already held an English → German model.
 
-On a connected preparation machine matching the target OS, architecture and
-Python version, build the local project and collect its dependency wheels.
+On a trusted preparation machine matching the target OS, architecture and
+Python version, build the project and collect wheels in an empty `wheelhouse`.
+These Linux shell commands use GNU `sha256sum` and `awk`.
 
 ```sh
-uv build
-python -m pip download --only-binary=:all: --dest wheelhouse dist/pairglot-0.1.0-py3-none-any.whl
+uv build &&
+python -m pip download --only-binary=:all: --dest wheelhouse dist/pairglot-0.1.0-py3-none-any.whl &&
+(cd wheelhouse && sha256sum -- *.whl > SHA256SUMS)
 ```
 
-Copy the wheel directory and your own model archives to the disconnected
-machine. In a fresh virtual environment, install from that directory.
+Copy only the listed wheels and your own model archives to the disconnected
+machine. Obtain `wheelhouse/SHA256SUMS` through a trusted channel. Repacked
+wheels need hashes for the exact local copies. In a fresh virtual environment,
+check the wheels and pass only the listed files and hashes to pip.
 
 ```sh
-python -m pip install --no-index --find-links=wheelhouse pairglot==0.1.0
+(
+  cd wheelhouse &&
+  sha256sum --strict -c SHA256SUMS &&
+  awk '{print "./" $2 " --hash=sha256:" $1}' SHA256SUMS |
+    python -m pip install --no-index --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
+) &&
 python -m pip check
 ```
 

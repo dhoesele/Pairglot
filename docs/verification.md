@@ -37,7 +37,14 @@ uv build --offline --no-index
 python tools/check_dist.py
 python -m venv .venv-check
 . .venv-check/bin/activate
-python -m pip install --no-index --no-cache-dir --find-links=wheelhouse dist/pairglot-0.1.0-py3-none-any.whl &&
+# Install verified dependencies and the Pairglot wheel just built from source.
+(
+  cd wheelhouse &&
+  sha256sum --strict -c SHA256SUMS &&
+  awk '$2 !~ /^pairglot-/ {print "./" $2 " --hash=sha256:" $1}' SHA256SUMS |
+    python -m pip install --no-index --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
+) &&
+python -m pip install --no-index --no-deps dist/pairglot-0.1.0-py3-none-any.whl &&
 python -m pip install --no-index --no-deps splitter/xx_sent_ud_sm-3.8.0-py3-none-any.whl &&
 python -m pip check
 uv pip compile --offline --no-index --find-links=wheelhouse --only-binary=:all: pyproject.toml
