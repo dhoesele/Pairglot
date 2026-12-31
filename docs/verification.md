@@ -54,9 +54,12 @@ python -I -B tools/check_offline.py "$PAIRGLOT_DE_EN"
 
 The offline check needs Linux with `libseccomp.so.2`. It creates an empty home
 and cache, installs a network syscall filter before importing Pairglot, confirms
-the filter kills a socket-opening control process, and records Python socket
-audit events. The worker inherits the filter. Dependency installation was
-tested separately. During a no-index installation, pip 26.1.2's bundled
+the filter kills separate control processes for `socket`, `io_uring_setup`,
+`io_uring_enter` and `io_uring_register`, and records Python socket audit
+events. The worker inherits the filter and loads from a restricted model
+root. The filter only covers the tested syscall paths. Use OS isolation
+for deployment. Dependency installation was tested separately.
+During a no-index installation, pip 26.1.2's bundled
 urllib3 probed local IPv6 support. Installation succeeded with socket
 creation denied.
 

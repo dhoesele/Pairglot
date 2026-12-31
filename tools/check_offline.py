@@ -34,6 +34,9 @@ def deny_network():
     ctx = ctypes.c_void_p(lib.seccomp_init(allow))
     if not ctx.value:
         raise RuntimeError("Could not initialize libseccomp")
+    sockets = (b"connect", b"sendto", b"sendmsg", b"sendmmsg")
+    rings = (b"io_uring_setup", b"io_uring_enter", b"io_uring_register")
+    probes = {b"socket": "import socket; socket.socket()"}
     try:
         number = lib.seccomp_syscall_resolve_name(b"socket")
         # Return EPERM for AF_INET6 so the probe can fail normally. Keep
@@ -43,20 +46,22 @@ def deny_network():
             family = _ArgCmp(0, op, socket.AF_INET6, 0)
             if number < 0 or lib.seccomp_rule_add_array(ctx, action, number, 1, ctypes.byref(family)):
                 raise RuntimeError("Could not block socket creation")
-        for name in (b"connect", b"sendto", b"sendmsg", b"sendmmsg"):
+        for name in sockets + rings:
             number = lib.seccomp_syscall_resolve_name(name)
             if number < 0 or lib.seccomp_rule_add(ctx, kill_process, number, 0):
                 raise RuntimeError(f"Could not block {name!r}")
+            if name in rings:
+                # The filter must trigger even with invalid arguments.
+                probes[name] = f"import ctypes; ctypes.CDLL(None).syscall({number}, 0, 0, 0, 0, 0, 0)"
         if lib.seccomp_load(ctx):
             raise RuntimeError("Could not enforce the network filter")
     finally:
         lib.seccomp_release(ctx)
 
-    probe = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", "import socket; socket.socket()"], timeout=10,
-    )
-    if probe.returncode != -signal.SIGSYS:
-        raise AssertionError("Network filter control did not trigger")
+    for name, program in probes.items():
+        probe = subprocess.run([sys.executable, "-I", "-B", "-c", program], timeout=10)
+        if probe.returncode != -signal.SIGSYS:
+            raise AssertionError(f"Network filter control did not trigger for {name!r}")
     try:
         socket.socket(socket.AF_INET6).close()
     except PermissionError as exc:
