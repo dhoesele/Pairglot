@@ -6,7 +6,7 @@ import os
 import sys
 
 from . import PairglotError, Runtime, pin_cores
-from ._validation import read_json
+from ._validation import MAX_THREADS, read_json
 
 
 def _dispatch(runtime, request):
@@ -74,8 +74,12 @@ def main():
     commands = parser.add_subparsers(required=True)
     worker = commands.add_parser("worker", help="Serve JSON Lines on stdin")
     cpu = worker.add_mutually_exclusive_group()
-    cpu.add_argument("--threads", type=int, default=1, help="Inference threads (default 1)")
-    cpu.add_argument("--cores", type=int, help="Pin to N distinct Linux cores and use N threads")
+    cpu.add_argument(
+        "--threads", type=int, default=1, help=f"Inference threads (1–{MAX_THREADS}, default 1)"
+    )
+    cpu.add_argument(
+        "--cores", type=int, help=f"Pin to N distinct Linux cores and use N threads (1–{MAX_THREADS})"
+    )
     worker.add_argument("--direct-only", action="store_true", help="Disable the English pivot")
     worker.add_argument("--presegmented", action="store_true", help="One segment per line, skip spaCy")
     args = parser.parse_args()

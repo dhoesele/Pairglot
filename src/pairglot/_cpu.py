@@ -4,12 +4,12 @@ import os
 import sys
 from pathlib import Path
 
-from ._validation import positive_int
+from ._validation import MAX_THREADS, bounded_int
 
 
 def pin_cores(count: int) -> frozenset[int]:
     """Pin this worker before importing numerical libraries or starting threads."""
-    positive_int(count, "cores")
+    bounded_int(count, "cores", MAX_THREADS)
     if sys.platform != "linux" or not hasattr(os, "sched_setaffinity"):
         raise ValueError("Strict placement requires Linux. Use --threads for a thread budget.")
     if (

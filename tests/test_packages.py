@@ -81,6 +81,7 @@ class Packages(ModelTest):
         cases = {
             "metadata.json": [
                 b"\xff", "{", "[]", "true", "{}", '{"from_code":"en","to_code":"de","links":NaN}',
+                '{"from_code":"en","to_code":"de","links":1e999}',
                 '{"from_code":"en","to_code":"de","to_code":"es"}',
             ],
             "model/config.json": ["[", "[]", '{"eos_token":1}', '{"eos_token":" "}', "null"],

@@ -40,7 +40,7 @@ class Cores(unittest.TestCase):
 
     def test_refuses_siblings_bad_counts_and_unsupported_hosts(self):
         self.get.return_value = {1, 9}
-        for n in (False, 0, -1, 1.5, 2):
+        for n in (False, 0, -1, 1.5, 2, 257):
             with self.assertRaises(ValueError):
                 pin_cores(n)
         self.system.platform = "darwin"
@@ -154,6 +154,8 @@ class Protocol(ModelTest):
             b'{"op":"close","op":"close"}', b'{"op":"close","text":"SECRET"}',
             b'{"op":"load","path":null}', b'{"op":"load","path":"SECRET","max_input_length":0}',
             b'{"op":"load","path":"SECRET","max_decoding_length":NaN}',
+            b'{"op":"load","path":"SECRET","max_decoding_length":10001}',
+            b'{"op":"load","path":"SECRET","max_input_length":100001}',
             b'{"op":"translate","text":"SECRET"}',
             br'{"op":"translate","text":"\udfff","source":"en","target":"en"}',
         ):
@@ -190,7 +192,10 @@ class Protocol(ModelTest):
 
     def test_cli_options_and_eof(self):
         command = [sys.executable, "-B", "-m", "pairglot", "worker"]
-        for options in (["--threads", "0"], ["--cores", "-2"], ["--threads", "1", "--cores", "1"]):
+        for options in (
+            ["--threads", "0"], ["--cores", "-2"], ["--threads", "1", "--cores", "1"],
+            ["--threads", "257"], ["--cores", "257"],
+        ):
             result = subprocess.run(command + options, input=b"", capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, b"")

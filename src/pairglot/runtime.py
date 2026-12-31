@@ -7,7 +7,14 @@ from typing import Self, TypedDict
 
 from ._inference import load_splitter, translate_steps
 from ._model import Model, load_model
-from ._validation import language_code, positive_int, valid_text
+from ._validation import (
+    MAX_DECODING_LENGTH,
+    MAX_INPUT_LENGTH,
+    MAX_THREADS,
+    bounded_int,
+    language_code,
+    valid_text,
+)
 from .errors import RouteUnavailable, RuntimeClosed
 
 
@@ -28,7 +35,7 @@ class Runtime:
     """Keep chosen models resident. Operations on a runtime share one lock."""
 
     def __init__(self, *, threads: int = 1, via_english: bool = True, split: bool = True):
-        positive_int(threads, "threads")
+        bounded_int(threads, "threads", MAX_THREADS)
         if type(via_english) is not bool or type(split) is not bool:
             raise ValueError("via_english and split must be booleans.")
         self._threads = threads
@@ -53,8 +60,8 @@ class Runtime:
         """Load a trusted archive, or return the resident direction for this path."""
         with self._lock:
             self._ensure_open()
-            positive_int(max_input_length, "max_input_length")
-            positive_int(max_decoding_length, "max_decoding_length")
+            bounded_int(max_input_length, "max_input_length", MAX_INPUT_LENGTH)
+            bounded_int(max_decoding_length, "max_decoding_length", MAX_DECODING_LENGTH)
             path = Path(path).absolute()
             for pair, model in self._models.items():
                 if model.path == path:

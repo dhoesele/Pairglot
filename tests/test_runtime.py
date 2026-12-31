@@ -173,6 +173,21 @@ class Lifecycle(ModelTest):
             self.assertEqual(pair, ("pt-br", "zh_hant"))
             self.assertEqual(runtime._models[pair].engine.options["intra_threads"], 3)
 
+    def test_resource_limits_apply_before_loading_or_reusing_a_model(self):
+        with self.assertRaisesRegex(ValueError, "threads.*256"):
+            Runtime(threads=257)
+        with Runtime(threads=256) as runtime:
+            path = self.archive()
+            pair = runtime.load(path, max_input_length=100_000, max_decoding_length=10_000)
+            model = runtime._models[pair]
+            self.assertEqual(model.engine.options["intra_threads"], 256)
+            self.assertEqual((model.max_input_length, model.max_decoding_length), (100_000, 10_000))
+            for name, value in (("max_input_length", 100_001), ("max_decoding_length", 10_001)):
+                for candidate in (path, self.root / "missing"):
+                    with self.assertRaisesRegex(ValueError, name):
+                        runtime.load(candidate, **{name: value})
+            self.assertIs(runtime._models[pair], model)
+
     def test_simultaneous_loads_construct_one_engine(self):
         path = self.archive()
         start = threading.Barrier(3)

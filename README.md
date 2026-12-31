@@ -92,10 +92,29 @@ An illustrative two-step result, with scores rounded for display, looks like thi
   blank lines, margins and whitespace between segments. SentencePiece may
   normalize whitespace inside a segment. A pivot splits the original text
   once and keeps those boundaries for both steps.
-- Set per-model limits on `load` to suit the model. The defaults allow 1,024
-  source pieces per segment and 256 decoding steps including any prefix and
-  end token. An oversized input, incomplete output, failed decode or invalid
-  score raises `TranslationError` for the whole request. The model stays loaded.
+
+### Choosing segment lengths
+
+Keep source segments within the range of lengths the model saw during training.
+Quality can drop on much longer sentences. If training capped sentences at
+256 characters, aim for 256 characters or fewer and split longer sentences
+at natural breaks.
+
+Check the training units. Pairglot's `max_input_length` counts SentencePiece
+tokens, so there is no fixed conversion from characters. For example,
+Pairtrain's `max_length=256` includes two special tokens, leaving up to 254
+source pieces. Use `mt.load(archive, max_input_length=254)` to match that limit.
+
+The defaults allow 1,024 source pieces per segment and 256 output decoding
+steps including any prefix and end token. Use integers from 1 to 100,000
+for `max_input_length` and 1 to 10,000 for `max_decoding_length`. Invalid
+settings raise `ValueError`.
+
+Pairglot never truncates or splits a segment further to fit the limit.
+An oversized segment, incomplete output, failed decode or invalid score
+raises `TranslationError` for the whole request. The model stays loaded.
+
+### Scores
 
 Each step selects one hypothesis with beam size 4, length penalty 0.2 and
 unknown-token replacement. A second pass uses CTranslate2's `score_batch` on
@@ -143,12 +162,13 @@ to disable pivoting and `--presegmented` to skip spaCy and translate by line.
 ## CPU budget and placement
 
 - `threads=N` or `--threads N` configures one CTranslate2 worker per model
-  and N intra-operation threads. Inactive models may have waiting threads.
+  and N intra-operation threads. Use an integer from 1 to 256.
+  Inactive models may have waiting threads.
   The OS can schedule inference on any allowed CPU.
 - `pairglot worker --cores 2` also applies Linux affinity before native
   imports. It selects one allowed logical CPU from each of two distinct
   physical cores using sysfs sibling lists, checks the resulting mask and
-  sets the inference budget to two. Use any positive available count. Missing
+  sets the inference budget to two. Choose 1 to 256 available cores. Missing
   topology, unsupported platforms and impossible counts fail at startup.
 
 For a dedicated Linux Python process, call `from pairglot import pin_cores`
