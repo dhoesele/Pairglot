@@ -251,8 +251,11 @@ Hyphens and underscores remain distinct. Legacy BPE-only
 packages and bundled NLP pipelines are unsupported. Metadata links and
 unrelated files are ignored.
 
-Required entries use stored or deflated ZIP compression. Limits are 1,024
-entries and 5 GiB uncompressed in total, 4 GiB for weights, 64 MiB per
+Use a single-disk ZIP or ZIP64 archive with standard fixed-size end records.
+Before opening the ZIP, Pairglot checks the file size (5 GiB plus 64 MiB of
+overhead), central directory (1 MiB) and entry count (1,024). Required
+entries use stored or deflated ZIP compression. The uncompressed limits are
+5 GiB in total, 4 GiB for weights, 64 MiB per
 vocabulary or tokenizer, 1 MiB for configuration and 64 KiB for metadata.
 Pairglot streams weights into a private temporary directory with only the
 named CTranslate2 files. Allow space for them in the system temporary

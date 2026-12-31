@@ -12,7 +12,9 @@ translation quality, production throughput or peak memory with large models.
 
 Run from the source root. The model-free tests use only the standard library.
 They include deterministic busy-engine, timeout, concurrency, error recovery,
-archive validation, segmentation and scoring cases.
+archive validation, segmentation and scoring cases. The archive checks
+include ZIP64 with a maximum-length comment and oversized or inconsistent
+directories rejected before `ZipFile` runs.
 
 ```sh
 unset PAIRGLOT_EN_DE PAIRGLOT_ES_EN PAIRGLOT_DE_EN

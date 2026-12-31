@@ -98,7 +98,8 @@ class Packages(ModelTest):
         for name in (
             "/absolute", "C:/bad", "file", "other/ignored", "other/metadata.json",
             "package/../bad", "package/./x", "package/a//b", "package/..", "package/model",
-            "package/a\\b", "package/control\x01", "package/" + "a" * 1025,
+            "package/a\\b", "package/control\x01", "package/del\x7f", "package/control\x9f",
+            "package/" + "a" * 1025,
         ):
             path = self.archive()
             with ZipFile(path, "a") as archive:

@@ -12,11 +12,13 @@ from typing import Any
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 from ._validation import language_code, read_json
+from ._zip import check_archive
 from .errors import InvalidPackage, ModelConflict, UnsupportedPackage
 
 _MIB = 1024**2
 _MAX_ENTRIES = 1024
 _MAX_TOTAL = 5 * 1024 * _MIB
+_MAX_ARCHIVE = _MAX_TOTAL + 64 * _MIB  # compression and ZIP overhead
 _SHARED = "model/shared_vocabulary.json"
 _SEPARATE = ("model/source_vocabulary.json", "model/target_vocabulary.json")
 
@@ -30,13 +32,13 @@ def _members(archive):
     files = {}
     for entry in entries:
         name = entry.orig_filename.removesuffix("/")
+        if not entry.filename or len(name) > 1024 or re.search(r"[:\\\x00-\x1f\x7f-\x9f]", name):
+            raise InvalidPackage("Unsafe archive entry name.")
         parts = name.split("/")
         kind = stat.S_IFMT(entry.external_attr >> 16)
         expected = stat.S_IFDIR if entry.is_dir() else stat.S_IFREG
         if (
-            len(name) > 1024
-            or re.search(r"[:\\\x00-\x1f]", name)
-            or any(part in ("", ".", "..") for part in parts)
+            any(part in ("", ".", "..") for part in parts)
             or kind not in (0, expected)
             or entry.flag_bits & 0x41
             or (entry.is_dir() and entry.file_size)
@@ -187,8 +189,10 @@ def load_model(path, threads, loaded, max_input_length, max_decoding_length):
         # A file-backed loader avoids retaining a second serialized copy of the weights.
         with TemporaryDirectory(prefix="pairglot-") as directory:
             try:
-                with ZipFile(path) as archive:
-                    pair, tokenizer, prefix, eos = _prepare(archive, Path(directory), loaded)
+                with path.open("rb") as stream:
+                    check_archive(stream, _MAX_ARCHIVE, _MAX_ENTRIES)
+                    with ZipFile(stream) as archive:
+                        pair, tokenizer, prefix, eos = _prepare(archive, Path(directory), loaded)
             except (BadZipFile, EOFError, zlib.error, UnicodeError, NotImplementedError):
                 raise InvalidPackage("Could not read the ZIP archive.") from None
 
