@@ -7,7 +7,7 @@ from typing import Self, TypedDict
 
 from ._inference import load_splitter, translate_steps
 from ._model import Model, load_model
-from ._validation import positive_int, valid_code, valid_text
+from ._validation import language_code, positive_int, valid_text
 from .errors import RouteUnavailable, RuntimeClosed
 
 
@@ -21,9 +21,7 @@ class Translation(TypedDict):
 
 
 def _pair(source: str, target: str) -> tuple[str, str]:
-    if not valid_code(source) or not valid_code(target):
-        raise ValueError("Expected valid source and target language codes.")
-    return source, target
+    return language_code(source), language_code(target)
 
 
 class Runtime:
@@ -93,7 +91,7 @@ class Runtime:
         """Translate and score the entire request without changing residency."""
         with self._lock:
             self._ensure_open()
-            _pair(source, target)
+            source, target = _pair(source, target)
             if not valid_text(text):
                 raise ValueError("Expected a valid Unicode text string.")
             if source == target or not text or text.isspace():

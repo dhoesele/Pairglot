@@ -170,6 +170,7 @@ class Lifecycle(ModelTest):
                 self.runtime.translate(text, "en", "en")
         with Runtime(threads=3) as runtime:
             pair = runtime.load(self.archive("pt-BR", "zh_Hant"))
+            self.assertEqual(pair, ("pt-br", "zh_hant"))
             self.assertEqual(runtime._models[pair].engine.options["intra_threads"], 3)
 
     def test_simultaneous_loads_construct_one_engine(self):
@@ -188,6 +189,20 @@ class Lifecycle(ModelTest):
 
 
 class Routes(ModelTest):
+    def test_language_codes_are_case_insensitive_everywhere(self):
+        r = self.runtime
+        first = self.archive("EN", "De").rename(self.root / "first")
+        self.assertEqual(r.load(first), ("en", "de"))
+        with self.assertRaises(ModelConflict):
+            r.load(self.archive("en", "de"))
+        self.assertTrue(r.is_loaded("En", "DE"))
+        self.assertEqual(r.translate("Hi", "EN", "de")["route"], ["en", "de"])
+        self.assertEqual(r.translate("Hi", "EN", "en")["route"], ["en"])
+        r.load(self.archive("ES", "eN"))
+        self.assertEqual(r.translate("Hola", "Es", "DE")["route"], ["es", "en", "de"])
+        self.assertTrue(r.unload("en", "DE"))
+        self.assertEqual(r.loaded_pairs(), (("es", "en"),))
+
     def test_direct_preferred_then_pivot_then_missing(self):
         r = self.runtime
         first = self.load("es", "en")

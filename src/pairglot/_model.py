@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
-from ._validation import read_json, valid_code
+from ._validation import language_code, read_json
 from .errors import InvalidPackage, ModelConflict, UnsupportedPackage
 
 _MIB = 1024**2
@@ -88,8 +88,11 @@ def _metadata(archive, files, loaded):
         raise InvalidPackage("Expected a metadata object.")
     if meta.get("type", "translate") != "translate":
         raise UnsupportedPackage("Expected a translation package.")
-    pair = meta.get("from_code"), meta.get("to_code")
-    if not all(map(valid_code, pair)) or pair[0].lower() == pair[1].lower():
+    try:
+        pair = language_code(meta.get("from_code")), language_code(meta.get("to_code"))
+    except ValueError:
+        raise InvalidPackage("Expected two distinct language codes.") from None
+    if pair[0] == pair[1]:
         raise InvalidPackage("Expected two distinct language codes.")
     if pair in loaded:
         raise ModelConflict("Unload the existing direction before loading another archive.")

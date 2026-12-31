@@ -9,9 +9,11 @@ def positive_int(value, name):
         raise ValueError(f"{name} must be a positive integer.")
 
 
-def valid_code(code):
+def language_code(code):
     pattern = r"[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*"
-    return isinstance(code, str) and re.fullmatch(pattern, code) is not None
+    if not isinstance(code, str) or not re.fullmatch(pattern, code):
+        raise ValueError("Expected a valid language code.")
+    return code.lower()
 
 
 def valid_text(value):

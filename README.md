@@ -225,7 +225,9 @@ Separate `model/source_vocabulary.json` and `model/target_vocabulary.json`
 can replace the shared vocabulary. Vocabularies are JSON arrays of strings.
 Metadata gives distinct `from_code` and `to_code` values, an optional
 `type` of `translate` and an optional single-token `target_prefix`.
-Use exact language codes such as `en`, `de` or `pt-BR`. Legacy BPE-only
+Codes are case-insensitive in archives and requests. Returned pairs and
+routes use lowercase, so `EN` becomes `en` and `pt-BR` becomes `pt-br`.
+Hyphens and underscores remain distinct. Legacy BPE-only
 packages and bundled NLP pipelines are unsupported. Metadata links and
 unrelated files are ignored.
 
