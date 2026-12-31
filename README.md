@@ -136,11 +136,14 @@ Send one UTF-8 JSON object per line on stdin. The worker flushes one JSON reply
 per line on stdout. Encode line breaks in `text` with JSON escapes.
 
 The **16 MiB limit** covers the entire encoded JSON request including its line
-ending (the worker translates `text` one sentence at a time by default or one
-nonblank line at a time with `--presegmented`).
-[Per-segment limits](#choosing-segment-lengths) still apply. If a JSON line
-exceeds 16 MiB, the worker discards it through its newline or EOF and sends
-one `InvalidRequest` reply.
+ending (the worker translates one sentence at a time by default or one nonblank
+line at a time with `--presegmented`). The worker discards longer JSON lines
+through the next newline or EOF and sends one `InvalidRequest` reply per line.
+
+Keep paragraph breaks in long documents. By default, spaCy reads each nonblank
+line of `text` in full before splitting it into sentences. The tested pipeline
+has a limit of 1,000,000 characters per line. Both modes enforce the model's
+[per-segment limits](#choosing-segment-lengths).
 
 ```jsonl
 {"op":"load","path":"models/en-de.argosmodel"}
