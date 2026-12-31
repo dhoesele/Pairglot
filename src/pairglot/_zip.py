@@ -21,7 +21,9 @@ def _directory(stream, file_size):
     index = tail.rfind(b"PK\x05\x06")
     if index < 0:
         raise InvalidPackage("Missing ZIP end record.")
-    _, disk, first_disk, disk_count, count, size, offset, comment = _END.unpack_from(tail, index)
+    _, disk, first_disk, disk_count, count, size, offset, comment = _END.unpack_from(
+        tail, index
+    )
     end = start + index
     if end + _END.size + comment != file_size or end < _LOCATOR.size:
         raise InvalidPackage("Invalid ZIP end record.")
@@ -34,8 +36,8 @@ def _directory(stream, file_size):
         if number or disks != 1 or position + _END64.size + _LOCATOR.size != end:
             raise InvalidPackage("Invalid ZIP64 locator.")
         stream.seek(position)
-        signature, length, disk, first_disk, disk_count, count, size, offset = _END64.unpack(
-            stream.read(_END64.size)
+        signature, length, disk, first_disk, disk_count, count, size, offset = (
+            _END64.unpack(stream.read(_END64.size))
         )
         if signature != b"PK\x06\x06" or length != _END64.size - 12:
             raise InvalidPackage("Invalid ZIP64 end record.")

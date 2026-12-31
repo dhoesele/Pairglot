@@ -34,7 +34,9 @@ def _pair(source: str, target: str) -> tuple[str, str]:
 class Runtime:
     """Keep chosen models resident. Operations on a runtime share one lock."""
 
-    def __init__(self, *, threads: int = 1, via_english: bool = True, split: bool = True):
+    def __init__(
+        self, *, threads: int = 1, via_english: bool = True, split: bool = True
+    ):
         bounded_int(threads, "threads", MAX_THREADS)
         if type(via_english) is not bool or type(split) is not bool:
             raise ValueError("via_english and split must be booleans.")
@@ -103,7 +105,12 @@ class Runtime:
             if not valid_text(text):
                 raise ValueError("Expected a valid Unicode text string.")
             if source == target or not text or text.isspace():
-                return {"text": text, "score": None, "route": [source], "step_scores": []}
+                return {
+                    "text": text,
+                    "score": None,
+                    "route": [source],
+                    "step_scores": [],
+                }
             route = self._route(source, target)
             if self._split and self._nlp is None:
                 self._nlp = load_splitter()

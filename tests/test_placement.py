@@ -13,7 +13,9 @@ from tests.test_native import EN_DE
 
 
 def _mask(status):
-    line = next(s for s in status.read_text().splitlines() if s.startswith("Cpus_allowed_list:"))
+    line = next(
+        s for s in status.read_text().splitlines() if s.startswith("Cpus_allowed_list:")
+    )
     cpus = set()
     for group in line.split()[1].split(","):
         start, _, stop = group.partition("-")
@@ -21,13 +23,17 @@ def _mask(status):
     return cpus
 
 
-@unittest.skipUnless(sys.platform == "linux" and EN_DE, "Requires Linux and PAIRGLOT_EN_DE")
+@unittest.skipUnless(
+    sys.platform == "linux" and EN_DE, "Requires Linux and PAIRGLOT_EN_DE"
+)
 class Placement(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         groups = {}
         for cpu in sorted(os.sched_getaffinity(0)):
-            path = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+            path = Path(
+                f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
+            )
             groups.setdefault(path.read_text().strip(), set()).add(cpu)
         cls.groups = list(groups.values())
         cls.allowed = set.union(*cls.groups[:2])
@@ -49,10 +55,19 @@ class Placement(unittest.TestCase):
             expected = {min(group) for group in self.groups[:count]}
             # Try to pull native threads onto another logical CPU.
             other = max(self.allowed)
-            env.update(OMP_PROC_BIND="true", OMP_PLACES="{" + str(other) + "}",
-                       KMP_AFFINITY="compact", GOMP_CPU_AFFINITY=str(other))
+            env.update(
+                OMP_PROC_BIND="true",
+                OMP_PLACES="{" + str(other) + "}",
+                KMP_AFFINITY="compact",
+                GOMP_CPU_AFFINITY=str(other),
+            )
         else:
-            for name in ("OMP_PROC_BIND", "OMP_PLACES", "KMP_AFFINITY", "GOMP_CPU_AFFINITY"):
+            for name in (
+                "OMP_PROC_BIND",
+                "OMP_PLACES",
+                "KMP_AFFINITY",
+                "GOMP_CPU_AFFINITY",
+            ):
                 env.pop(name, None)
 
         def send(**request):
@@ -60,19 +75,35 @@ class Placement(unittest.TestCase):
             process.stdin.flush()
 
         command = self.command(self.allowed, option, str(count))
-        with subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE) as process:
+        with subprocess.Popen(
+            command,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
             try:
                 send(op="load", path=EN_DE)
-                self.assertTrue(select.select([process.stdout], [], [], 20)[0], "Load did not flush")
-                self.assertEqual(json.loads(process.stdout.readline())["result"], ["en", "de"])
-                send(op="translate", source="en", target="de", text="The car is red.\n" * 150)
+                self.assertTrue(
+                    select.select([process.stdout], [], [], 20)[0], "Load did not flush"
+                )
+                self.assertEqual(
+                    json.loads(process.stdout.readline())["result"], ["en", "de"]
+                )
+                send(
+                    op="translate",
+                    source="en",
+                    target="de",
+                    text="The car is red.\n" * 150,
+                )
                 deadline = time.monotonic() + 30
                 threads = set()
                 while True:
                     for task in Path(f"/proc/{process.pid}/task").iterdir():
                         mask = _mask(task / "status")
-                        self.assertTrue(mask and mask <= expected, (task.name, mask, expected))
+                        self.assertTrue(
+                            mask and mask <= expected, (task.name, mask, expected)
+                        )
                         if int(task.name) == process.pid:
                             self.assertEqual(mask, expected)
                         threads.add(task.name)
@@ -104,7 +135,11 @@ class Placement(unittest.TestCase):
         if siblings is None:
             self.skipTest("No accessible sibling threads")
         result = subprocess.run(
-            self.command(siblings, "--cores", "2"), input=b"", capture_output=True, check=False, timeout=10,
+            self.command(siblings, "--cores", "2"),
+            input=b"",
+            capture_output=True,
+            check=False,
+            timeout=10,
         )
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, b"")

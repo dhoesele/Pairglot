@@ -26,14 +26,21 @@ _SEPARATE = ("model/source_vocabulary.json", "model/target_vocabulary.json")
 
 def _members(archive):
     entries = archive.infolist()
-    if not 1 <= len(entries) <= _MAX_ENTRIES or sum(e.file_size for e in entries) > _MAX_TOTAL:
+    if (
+        not 1 <= len(entries) <= _MAX_ENTRIES
+        or sum(e.file_size for e in entries) > _MAX_TOTAL
+    ):
         raise InvalidPackage("Archive exceeds the entry or size limit, or is empty.")
     root = None
     names = set()
     files = {}
     for entry in entries:
         name = entry.orig_filename.removesuffix("/")
-        if not entry.filename or len(name) > 1024 or re.search(r"[:\\\x00-\x1f\x7f-\x9f]", name):
+        if (
+            not entry.filename
+            or len(name) > 1024
+            or re.search(r"[:\\\x00-\x1f\x7f-\x9f]", name)
+        ):
             raise InvalidPackage("Unsafe archive entry name.")
         parts = name.split("/")
         kind = stat.S_IFMT(entry.external_attr >> 16)
@@ -98,9 +105,13 @@ def _metadata(archive, files, loaded):
     if pair[0] == pair[1]:
         raise InvalidPackage("Expected two distinct language codes.")
     if pair in loaded:
-        raise ModelConflict("Unload the existing direction before loading another archive.")
+        raise ModelConflict(
+            "Unload the existing direction before loading another archive."
+        )
     if "sentencepiece.model" not in files and "bpe.model" in files:
-        raise UnsupportedPackage("Legacy BPE is unsupported. Supply a SentencePiece package.")
+        raise UnsupportedPackage(
+            "Legacy BPE is unsupported. Supply a SentencePiece package."
+        )
     prefix = meta.get("target_prefix", "")
     if not isinstance(prefix, str) or re.search(r"\s", prefix):
         raise InvalidPackage("Expected a single target prefix token.")
@@ -121,8 +132,10 @@ def _configuration(archive, files, directory, prefix):
     vocabularies = (_SHARED,) if _SHARED in files else _SEPARATE
     for name in vocabularies:
         raw, vocabulary = _json(archive, _required(files, name, 64 * _MIB))
-        if not isinstance(vocabulary, list) or not vocabulary or not all(
-            isinstance(token, str) for token in vocabulary
+        if (
+            not isinstance(vocabulary, list)
+            or not vocabulary
+            or not all(isinstance(token, str) for token in vocabulary)
         ):
             raise InvalidPackage("Expected a JSON array of vocabulary tokens.")
         if name == vocabularies[-1] and (
@@ -144,10 +157,15 @@ def _prepare(archive, directory, loaded):
     import sentencepiece
 
     try:
-        tokenizer = sentencepiece.SentencePieceProcessor(model_proto=_read(archive, tokenizer_file))
+        tokenizer = sentencepiece.SentencePieceProcessor(
+            model_proto=_read(archive, tokenizer_file)
+        )
     except (RuntimeError, ValueError):
         raise InvalidPackage("Could not load the SentencePiece tokenizer.") from None
-    with archive.open(weights) as source, (directory / "model.bin").open("xb") as target:
+    with (
+        archive.open(weights) as source,
+        (directory / "model.bin").open("xb") as target,
+    ):
         shutil.copyfileobj(source, target, 256 * 1024)
         if target.tell() != weights.file_size:
             raise InvalidPackage("Incomplete model weights.")
@@ -209,8 +227,16 @@ def load_model(path, threads, loaded, max_input_length, max_decoding_length):
                 with path.open("rb") as stream:
                     archive_stat = check_archive(stream, _MAX_ARCHIVE, _MAX_ENTRIES)
                     with ZipFile(stream) as archive:
-                        pair, tokenizer, prefix, eos = _prepare(archive, Path(directory), loaded)
-            except (BadZipFile, EOFError, zlib.error, UnicodeError, NotImplementedError):
+                        pair, tokenizer, prefix, eos = _prepare(
+                            archive, Path(directory), loaded
+                        )
+            except (
+                BadZipFile,
+                EOFError,
+                zlib.error,
+                UnicodeError,
+                NotImplementedError,
+            ):
                 raise InvalidPackage("Could not read the ZIP archive.") from None
 
             import ctranslate2
@@ -224,7 +250,14 @@ def load_model(path, threads, loaded, max_input_length, max_decoding_length):
             if not engine.model_is_loaded:
                 raise InvalidPackage("CTranslate2 did not load the model.")
         model = Model(
-            path, engine, tokenizer, prefix, eos, max_input_length, max_decoding_length, archive_stat
+            path,
+            engine,
+            tokenizer,
+            prefix,
+            eos,
+            max_input_length,
+            max_decoding_length,
+            archive_stat,
         )
         return pair, model
     except BaseException:

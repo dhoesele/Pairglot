@@ -14,7 +14,12 @@ from pairglot import Runtime
 
 
 def members(source="en", target="de", **meta):
-    metadata = {"type": "translate", "from_code": source, "to_code": target, "links": []}
+    metadata = {
+        "type": "translate",
+        "from_code": source,
+        "to_code": target,
+        "links": [],
+    }
     metadata.update(meta)
     return {
         "metadata.json": json.dumps(metadata),
@@ -114,7 +119,9 @@ class Engine:
         return [SimpleNamespace(tokens=tokens, log_probs=[-1.0] * len(tokens))]
 
     def unload_model(self, *, to_cpu):
-        assert not to_cpu and not self.num_active_batches and not self.num_queued_batches
+        assert (
+            not to_cpu and not self.num_active_batches and not self.num_queued_batches
+        )
         self.unloads += 1
         if self.unloads > self.skips:
             self.model_is_loaded = False
@@ -126,10 +133,17 @@ class ModelTest(unittest.TestCase):
         self.native = SimpleNamespace(Translator=Engine)
         self.spm = SimpleNamespace(SentencePieceProcessor=Tokenizer)
         self.boundaries = {}
-        self.spacy = SimpleNamespace(load=Mock(side_effect=lambda *a, **kw: Splitter(self.boundaries)))
-        self.enterContext(patch.dict(
-            sys.modules, ctranslate2=self.native, sentencepiece=self.spm, spacy=self.spacy
-        ))
+        self.spacy = SimpleNamespace(
+            load=Mock(side_effect=lambda *a, **kw: Splitter(self.boundaries))
+        )
+        self.enterContext(
+            patch.dict(
+                sys.modules,
+                ctranslate2=self.native,
+                sentencepiece=self.spm,
+                spacy=self.spacy,
+            )
+        )
         self.runtime = self.enterContext(Runtime())
 
     def archive(self, source="en", target="de", **meta):

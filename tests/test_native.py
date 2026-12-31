@@ -28,15 +28,22 @@ class Native(unittest.TestCase):
         with (
             TemporaryDirectory() as work,
             Runtime(threads=1, via_english=False) as runtime,
-            patch.object(ctranslate2, "Translator", wraps=ctranslate2.Translator) as engines,
-            patch.object(sentencepiece, "SentencePieceProcessor",
-                         wraps=sentencepiece.SentencePieceProcessor) as tokenizers,
+            patch.object(
+                ctranslate2, "Translator", wraps=ctranslate2.Translator
+            ) as engines,
+            patch.object(
+                sentencepiece,
+                "SentencePieceProcessor",
+                wraps=sentencepiece.SentencePieceProcessor,
+            ) as tokenizers,
         ):
             path = shutil.copyfile(EN_DE, Path(work) / "copy.argosmodel")
             pair = runtime.load(path)
             self.assertEqual(pair, ("en", "de"))
             model = runtime._models[pair]
-            handles = [weakref.ref(item) for item in (model, model.engine, model.tokenizer)]
+            handles = [
+                weakref.ref(item) for item in (model, model.engine, model.tokenizer)
+            ]
             del model
             path.unlink()
             self.assertEqual(runtime.load(path), pair)
@@ -123,8 +130,12 @@ class Native(unittest.TestCase):
             pair = reference.load(EN_DE)
             model = reference._models[pair]
             source = model.tokenizer.encode("The car is red.", out_type=str)
-            prediction, = model.engine.translate_batch(
-                [source], beam_size=4, length_penalty=0.2, replace_unknowns=True, return_end_token=True,
+            (prediction,) = model.engine.translate_batch(
+                [source],
+                beam_size=4,
+                length_penalty=0.2,
+                replace_unknowns=True,
+                return_end_token=True,
             )
             prefix = prediction.hypotheses[0][0]
         with TemporaryDirectory() as work, Runtime() as runtime:
@@ -137,24 +148,35 @@ class Native(unittest.TestCase):
                         dst.writestr(name, json.dumps(meta))
                     elif name.endswith("/shared_vocabulary.json"):
                         for side in ("source", "target"):
-                            dst.writestr(name.replace("shared_vocabulary", side + "_vocabulary"), src.read(name))
+                            dst.writestr(
+                                name.replace("shared_vocabulary", side + "_vocabulary"),
+                                src.read(name),
+                            )
                     else:
                         with src.open(name) as original, dst.open(name, "w") as output:
                             shutil.copyfileobj(original, output)
             self.assertEqual(runtime.load(path), pair)
             model = runtime._models[pair]
-            chosen, = model.engine.translate_batch(
-                [source], target_prefix=[[prefix]], beam_size=4, length_penalty=0.2,
-                replace_unknowns=True, return_end_token=True,
+            (chosen,) = model.engine.translate_batch(
+                [source],
+                target_prefix=[[prefix]],
+                beam_size=4,
+                length_penalty=0.2,
+                replace_unknowns=True,
+                return_end_token=True,
             )
             tokens = chosen.hypotheses[0]
-            scored, = model.engine.score_batch([source], [tokens[:-1]], max_input_length=0)
+            (scored,) = model.engine.score_batch(
+                [source], [tokens[:-1]], max_input_length=0
+            )
             self.assertEqual(scored.tokens, tokens)
             self.assertEqual(tokens[-1], model.eos)
             self.assertEqual(tokens[0], prefix)
             expected = math.exp(math.fsum(scored.log_probs[1:]) / (len(tokens) - 1))
             result = runtime.translate("The car is red.", *pair)
-            self.assertEqual(result["text"], model.tokenizer.decode_pieces(tokens[1:-1]).strip())
+            self.assertEqual(
+                result["text"], model.tokenizer.decode_pieces(tokens[1:-1]).strip()
+            )
             self.assertAlmostEqual(result["score"], expected, delta=1e-6)
 
     def test_sentencepiece_decodes_bytes_and_literal_underscores(self):
@@ -167,13 +189,20 @@ class Native(unittest.TestCase):
         # An in-memory character tokenizer with byte fallback, no saved training artifacts.
         proto = io.BytesIO()
         sentencepiece.SentencePieceTrainer.train(
-            sentence_iterator=iter(["abc_abc"]), model_writer=proto,
-            model_type="char", byte_fallback=True, hard_vocab_limit=False, vocab_size=300,
-            num_threads=1, minloglevel=2,
+            sentence_iterator=iter(["abc_abc"]),
+            model_writer=proto,
+            model_type="char",
+            byte_fallback=True,
+            hard_vocab_limit=False,
+            vocab_size=300,
+            num_threads=1,
+            minloglevel=2,
         )
         tokenizer = sentencepiece.SentencePieceProcessor(model_proto=proto.getvalue())
         text = "abc_😀_雪"
-        self.assertTrue(any(t.startswith("<0x") for t in tokenizer.encode(text, out_type=str)))
+        self.assertTrue(
+            any(t.startswith("<0x") for t in tokenizer.encode(text, out_type=str))
+        )
         with TemporaryDirectory() as work:
             directory = Path(work)
             files = members()

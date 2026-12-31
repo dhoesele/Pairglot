@@ -23,14 +23,18 @@ class Packages(ModelTest):
         pair = self.runtime.load(path)
         self.assertEqual(pair, ("es", "de"))
         engine = self.runtime._models[pair].engine
-        self.assertEqual(set(engine.files), {"model.bin", "config.json", "shared_vocabulary.json"})
+        self.assertEqual(
+            set(engine.files), {"model.bin", "config.json", "shared_vocabulary.json"}
+        )
         self.assertFalse(engine.directory.exists())
         self.runtime.unload(*pair)
         self.assertTrue(path.is_file())
 
     def test_separate_vocabularies_configured_eos(self):
         files = members()
-        files["model/source_vocabulary.json"] = files.pop("model/shared_vocabulary.json")
+        files["model/source_vocabulary.json"] = files.pop(
+            "model/shared_vocabulary.json"
+        )
         files["model/target_vocabulary.json"] = '["<unk>", "<END>"]'
         files["model/config.json"] = '{"eos_token":"<END>"}'
         path = write_package(self.root / "pair", files)
@@ -65,9 +69,16 @@ class Packages(ModelTest):
 
     def test_invalid_metadata_precedes_weights(self):
         invalid = [
-            {"from_code": None}, {"to_code": []}, {"to_code": "en"}, {"to_code": "EN"},
-            {"to_code": "de "}, {"from_code": "../en"}, {"from_code": " "},
-            {"target_prefix": []}, {"target_prefix": "A B"}, {"target_prefix": "</s>"},
+            {"from_code": None},
+            {"to_code": []},
+            {"to_code": "en"},
+            {"to_code": "EN"},
+            {"to_code": "de "},
+            {"from_code": "../en"},
+            {"from_code": " "},
+            {"target_prefix": []},
+            {"target_prefix": "A B"},
+            {"target_prefix": "</s>"},
         ]
         with patch("pairglot._model.shutil.copyfileobj", side_effect=AssertionError):
             for variant in invalid:
@@ -80,25 +91,56 @@ class Packages(ModelTest):
     def test_corrupt_json_and_wrong_shapes(self):
         cases = {
             "metadata.json": [
-                b"\xff", "{", "[]", "true", "{}", '{"from_code":"en","to_code":"de","links":NaN}',
+                b"\xff",
+                "{",
+                "[]",
+                "true",
+                "{}",
+                '{"from_code":"en","to_code":"de","links":NaN}',
                 '{"from_code":"en","to_code":"de","links":1e999}',
                 '{"from_code":"en","to_code":"de","to_code":"es"}',
             ],
-            "model/config.json": ["[", "[]", '{"eos_token":1}', '{"eos_token":" "}', "null"],
-            "model/shared_vocabulary.json": ["{", "{}", "[]", '["wrong"]', '[1, "</s>"]'],
+            "model/config.json": [
+                "[",
+                "[]",
+                '{"eos_token":1}',
+                '{"eos_token":" "}',
+                "null",
+            ],
+            "model/shared_vocabulary.json": [
+                "{",
+                "{}",
+                "[]",
+                '["wrong"]',
+                '[1, "</s>"]',
+            ],
         }
         for name, examples in cases.items():
             for data in examples:
-                with self.subTest(name=name, data=data), self.assertRaises(InvalidPackage):
+                with (
+                    self.subTest(name=name, data=data),
+                    self.assertRaises(InvalidPackage),
+                ):
                     files = members()
                     files[name] = data
                     self.runtime.load(write_package(self.root / "invalid", files))
 
     def test_unsafe_ignored_entries_and_roots(self):
         for name in (
-            "/absolute", "C:/bad", "file", "other/ignored", "other/metadata.json",
-            "package/../bad", "package/./x", "package/a//b", "package/..", "package/model",
-            "package/a\\b", "package/control\x01", "package/del\x7f", "package/control\x9f",
+            "/absolute",
+            "C:/bad",
+            "file",
+            "other/ignored",
+            "other/metadata.json",
+            "package/../bad",
+            "package/./x",
+            "package/a//b",
+            "package/..",
+            "package/model",
+            "package/a\\b",
+            "package/control\x01",
+            "package/del\x7f",
+            "package/control\x9f",
             "package/" + "a" * 1025,
         ):
             path = self.archive()
@@ -141,12 +183,19 @@ class Packages(ModelTest):
 
     def test_limits_before_native_parsers(self):
         path = self.archive()
-        with patch.object(self.spm, "SentencePieceProcessor", side_effect=AssertionError):
+        with patch.object(
+            self.spm, "SentencePieceProcessor", side_effect=AssertionError
+        ):
             for name in ("_MAX_TOTAL", "_MAX_ENTRIES"):
-                with patch("pairglot._model." + name, 1), self.assertRaises(InvalidPackage):
+                with (
+                    patch("pairglot._model." + name, 1),
+                    self.assertRaises(InvalidPackage),
+                ):
                     self.runtime.load(path)
             files = members()
-            files["metadata.json"] = json.dumps({"from_code": "en", "to_code": "de"}) + " " * 65536
+            files["metadata.json"] = (
+                json.dumps({"from_code": "en", "to_code": "de"}) + " " * 65536
+            )
             with self.assertRaisesRegex(InvalidPackage, "oversized"):
                 self.runtime.load(write_package(path, files))
 

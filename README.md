@@ -21,14 +21,14 @@ from pairglot import Runtime
 
 archive = Path("models/en-de.argosmodel")
 with Runtime(threads=1, via_english=False) as mt:
-    pair = mt.load(archive)                  # ("en", "de") from metadata
+    pair = mt.load(archive)  # ("en", "de") from metadata
     for text in ("The car is red.", "The key is blue."):
         result = mt.translate(text, *pair)
         print(result["text"], result["score"])
 
     mt.unload(*pair)
     assert not mt.is_loaded(*pair)
-    mt.load(archive)                         # fresh engine in the same process
+    mt.load(archive)  # fresh engine in the same process
     again = mt.translate("The car is red.", *pair)
 ```
 

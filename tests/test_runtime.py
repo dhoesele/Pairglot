@@ -25,14 +25,21 @@ class Lifecycle(ModelTest):
         with (
             patch("pairglot.runtime.load_model", wraps=load_model) as loader,
             patch.object(self.native, "Translator", wraps=Engine) as engines,
-            patch.object(self.spm, "SentencePieceProcessor", wraps=Tokenizer) as tokenizers,
+            patch.object(
+                self.spm, "SentencePieceProcessor", wraps=Tokenizer
+            ) as tokenizers,
         ):
             self.assertEqual(r.loaded_pairs(), ())
             self.assertEqual(r.load(path), pair)
             model = r._models[pair]
-            refs = [weakref.ref(item) for item in (model, model.engine, model.tokenizer)]
+            refs = [
+                weakref.ref(item) for item in (model, model.engine, model.tokenizer)
+            ]
             self.assertFalse(model.engine.directory.exists())
-            self.assertEqual(model.engine.options, {"device": "cpu", "inter_threads": 1, "intra_threads": 1})
+            self.assertEqual(
+                model.engine.options,
+                {"device": "cpu", "inter_threads": 1, "intra_threads": 1},
+            )
             self.assertTrue(r.is_loaded(*pair))
             snapshot = r.loaded_pairs()
             path.unlink()
@@ -45,7 +52,9 @@ class Lifecycle(ModelTest):
                     self.assertEqual(result["text"], text)
                     self.assertEqual(result["route"], list(pair))
                     self.assertEqual(result["step_scores"], [result["score"]])
-            self.assertEqual([x.call_count for x in (loader, engines, tokenizers)], [1, 1, 1])
+            self.assertEqual(
+                [x.call_count for x in (loader, engines, tokenizers)], [1, 1, 1]
+            )
             self.assertEqual(model.engine.translations, 1001)
             self.assertEqual(model.engine.scores, 1001)
             del model
@@ -58,7 +67,9 @@ class Lifecycle(ModelTest):
                 r.translate("Hello", *pair)
             self.archive()
             self.assertEqual(r.load(path), pair)
-            self.assertEqual([x.call_count for x in (loader, engines, tokenizers)], [2, 2, 2])
+            self.assertEqual(
+                [x.call_count for x in (loader, engines, tokenizers)], [2, 2, 2]
+            )
             self.assertEqual(first, r.translate("Hello", *pair))
 
     def test_conflict_file_changes_and_retry(self):
@@ -208,11 +219,18 @@ class Lifecycle(ModelTest):
             Runtime(threads=257)
         with Runtime(threads=256) as runtime:
             path = self.archive()
-            pair = runtime.load(path, max_input_length=100_000, max_decoding_length=10_000)
+            pair = runtime.load(
+                path, max_input_length=100_000, max_decoding_length=10_000
+            )
             model = runtime._models[pair]
             self.assertEqual(model.engine.options["intra_threads"], 256)
-            self.assertEqual((model.max_input_length, model.max_decoding_length), (100_000, 10_000))
-            for name, value in (("max_input_length", 100_001), ("max_decoding_length", 10_001)):
+            self.assertEqual(
+                (model.max_input_length, model.max_decoding_length), (100_000, 10_000)
+            )
+            for name, value in (
+                ("max_input_length", 100_001),
+                ("max_decoding_length", 10_001),
+            ):
                 for candidate in (path, self.root / "missing"):
                     with self.assertRaisesRegex(ValueError, name):
                         runtime.load(candidate, **{name: value})
@@ -226,7 +244,10 @@ class Lifecycle(ModelTest):
             start.wait(5)
             return self.runtime.load(path)
 
-        with patch.object(self.native, "Translator", wraps=Engine) as engines, ThreadPoolExecutor(2) as pool:
+        with (
+            patch.object(self.native, "Translator", wraps=Engine) as engines,
+            ThreadPoolExecutor(2) as pool,
+        ):
             futures = [pool.submit(load) for _ in range(2)]
             start.wait(5)
             self.assertEqual([f.result(timeout=5) for f in futures], [("en", "de")] * 2)
@@ -259,7 +280,9 @@ class Routes(ModelTest):
         self.assertEqual(r.translate("Hola.", "es", "de")["text"], "direct")
         self.assertEqual(first.engine.translations, 0)
         with (
-            patch.object(direct.engine, "score_batch", side_effect=RuntimeError("bad score")),
+            patch.object(
+                direct.engine, "score_batch", side_effect=RuntimeError("bad score")
+            ),
             self.assertRaises(TranslationError),
         ):
             r.translate("Hola.", "es", "de")
@@ -288,7 +311,9 @@ class Routes(ModelTest):
         for pair in (("en", "es"), ("de", "es"), ("es", "de"), ("en", "de")):
             with self.assertRaises(RouteUnavailable):
                 self.runtime.translate("X", *pair)
-        self.assertTrue(all(m.engine.translations == 0 for m in self.runtime._models.values()))
+        self.assertTrue(
+            all(m.engine.translations == 0 for m in self.runtime._models.values())
+        )
 
     def test_direct_only(self):
         with Runtime(via_english=False) as r:
@@ -314,7 +339,10 @@ class Routes(ModelTest):
             started.set()
             return r.unload("es", "en")
 
-        with patch.object(second, "score_batch", wait_for_release), ThreadPoolExecutor(2) as pool:
+        with (
+            patch.object(second, "score_batch", wait_for_release),
+            ThreadPoolExecutor(2) as pool,
+        ):
             translation = pool.submit(r.translate, "Hola", "es", "de")
             try:
                 self.assertTrue(scoring.wait(5))

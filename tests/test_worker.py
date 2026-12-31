@@ -30,8 +30,12 @@ class Cores(unittest.TestCase):
         self.enterContext(patch.object(Path, "read_text", topology))
 
     def test_selects_distinct_allowed_cores_and_resets_openmp(self):
-        os.environ.update(OMP_PLACES="cores", OMP_PROC_BIND="true",
-                          GOMP_CPU_AFFINITY="2", KMP_AFFINITY="compact")
+        os.environ.update(
+            OMP_PLACES="cores",
+            OMP_PROC_BIND="true",
+            GOMP_CPU_AFFINITY="2",
+            KMP_AFFINITY="compact",
+        )
         self.get.side_effect = [{1, 9, 11}, {1, 11}]
         self.assertEqual(pin_cores(2), frozenset({1, 11}))
         self.set.assert_called_once_with(0, {1, 11})
@@ -85,7 +89,12 @@ class Protocol(ModelTest):
         self.boundaries["One. Two."] = (0, 5)
         requests = [
             {"op": "load", "path": str(self.archive())},
-            {"op": "translate", "text": "One. Two.\r\n\nThree.", "source": "en", "target": "de"},
+            {
+                "op": "translate",
+                "text": "One. Two.\r\n\nThree.",
+                "source": "en",
+                "target": "de",
+            },
             {"op": "close"},
         ]
         data = b"".join(json.dumps(item).encode() + b"\n" for item in requests)
@@ -101,7 +110,9 @@ class Protocol(ModelTest):
                 patch.object(sys, "argv", ["pairglot", "worker", *flags]),
                 patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(data))),
                 patch.object(sys, "stdout", SimpleNamespace(buffer=output)),
-                patch.object(self.spm, "SentencePieceProcessor", return_value=tokenizer),
+                patch.object(
+                    self.spm, "SentencePieceProcessor", return_value=tokenizer
+                ),
             ):
                 self.assertEqual(main(), 0)
                 replies = list(map(json.loads, output.getvalue().splitlines()))
@@ -124,7 +135,9 @@ class Protocol(ModelTest):
             patch.object(source, "readline", wraps=source.readline) as read,
         ):
             _serve(self.runtime, source, output)
-        self.assertEqual([call.args[0] for call in parse.call_args_list], [valid, valid])
+        self.assertEqual(
+            [call.args[0] for call in parse.call_args_list], [valid, valid]
+        )
         self.assertTrue(all(0 < call.args[0] <= 65536 for call in read.call_args_list))
         replies = list(map(json.loads, output.getvalue().splitlines()))
         self.assertEqual(len(replies), 5)
@@ -140,12 +153,21 @@ class Protocol(ModelTest):
         outside = self.archive("es", "en").rename(self.root / "models-other")
 
         def load(path):
-            return _reply(self.runtime, json.dumps({"op": "load", "path": str(path)}).encode(), root)[0]
+            return _reply(
+                self.runtime,
+                json.dumps({"op": "load", "path": str(path)}).encode(),
+                root,
+            )[0]
 
         with patch.object(self.runtime, "load", side_effect=AssertionError):
             denied = load(outside)
             self.assertEqual(denied["error"]["code"], "InvalidRequest")
-            for path in (outside.parent, outside.with_name("missing"), "../models-other", "absent"):
+            for path in (
+                outside.parent,
+                outside.with_name("missing"),
+                "../models-other",
+                "absent",
+            ):
                 self.assertEqual(load(path), denied)
             self.assertNotIn(str(self.root), json.dumps(denied))
         self.assertEqual(load(inside.name), {"ok": True, "result": ("en", "de")})
@@ -178,7 +200,12 @@ class Protocol(ModelTest):
 
     def test_json_lines_recovery_unicode_explicit_close(self):
         path = self.archive()
-        request = {"op": "translate", "source": "en", "target": "de", "text": "Héllo.\r\n你好！"}
+        request = {
+            "op": "translate",
+            "source": "en",
+            "target": "de",
+            "text": "Héllo.\r\n你好！",
+        }
         direction = {"source": "en", "target": "de"}
         inputs = [
             {"op": "load", "path": str(path)},
@@ -194,7 +221,9 @@ class Protocol(ModelTest):
             {"op": "close"},
             {"op": "loaded_pairs"},
         ]
-        lines = b"".join(json.dumps(item, ensure_ascii=False).encode() + b"\n" for item in inputs)
+        lines = b"".join(
+            json.dumps(item, ensure_ascii=False).encode() + b"\n" for item in inputs
+        )
         output = io.BytesIO()
         _serve(self.runtime, io.BytesIO(lines), output)
         replies = [json.loads(line) for line in output.getvalue().splitlines()]
@@ -217,15 +246,22 @@ class Protocol(ModelTest):
     def test_malformed_requests_do_not_disclose_contents_or_close(self):
         private = b"SECRET"
         for line in (
-            b"", b"\xff", b"[]", b"null", b"not JSON SECRET", b'{"op":"SECRET"}',
-            b'{"op":"close","op":"close"}', b'{"op":"close","text":"SECRET"}',
-            b'{"op":"load","path":null}', b'{"op":"load","path":"SECRET","max_input_length":0}',
+            b"",
+            b"\xff",
+            b"[]",
+            b"null",
+            b"not JSON SECRET",
+            b'{"op":"SECRET"}',
+            b'{"op":"close","op":"close"}',
+            b'{"op":"close","text":"SECRET"}',
+            b'{"op":"load","path":null}',
+            b'{"op":"load","path":"SECRET","max_input_length":0}',
             b'{"op":"load","path":"SECRET","max_decoding_length":NaN}',
             b'{"op":"load","path":"SECRET","max_decoding_length":10001}',
             b'{"op":"load","path":"SECRET","max_input_length":100001}',
-            br'{"op":"load","path":"\udfff"}',
+            rb'{"op":"load","path":"\udfff"}',
             b'{"op":"translate","text":"SECRET"}',
-            br'{"op":"translate","text":"\udfff","source":"en","target":"en"}',
+            rb'{"op":"translate","text":"\udfff","source":"en","target":"en"}',
         ):
             reply, close = _reply(self.runtime, line)
             self.assertFalse(close)
@@ -237,7 +273,9 @@ class Protocol(ModelTest):
     def test_internal_type_errors_are_redacted_and_recoverable(self):
         source = io.BytesIO(b'[]\n{"op":"loaded_pairs"}\n{"op":"loaded_pairs"}\n')
         output = io.BytesIO()
-        with patch.object(self.runtime, "loaded_pairs", side_effect=[TypeError("SECRET"), ()]):
+        with patch.object(
+            self.runtime, "loaded_pairs", side_effect=[TypeError("SECRET"), ()]
+        ):
             _serve(self.runtime, source, output)
         invalid, internal, success = map(json.loads, output.getvalue().splitlines())
         self.assertEqual(invalid["error"]["code"], "InvalidRequest")
@@ -253,7 +291,9 @@ class Protocol(ModelTest):
             return send(op="load", path=str(path), **options)
 
         self.assertEqual(load(self.root / "missing")["error"]["code"], "ModelNotFound")
-        self.assertEqual(load(self.archive(type="other"))["error"]["code"], "UnsupportedPackage")
+        self.assertEqual(
+            load(self.archive(type="other"))["error"]["code"], "UnsupportedPackage"
+        )
         self.assertEqual(load(self.root)["error"]["code"], "InvalidPackage")
         path = self.archive()
         self.assertTrue(load(path, max_decoding_length=1)["ok"])
@@ -272,17 +312,30 @@ class Protocol(ModelTest):
     def test_cli_options_and_eof(self):
         command = [sys.executable, "-B", "-m", "pairglot", "worker"]
         for options in (
-            ["--threads", "0"], ["--cores", "-2"], ["--threads", "1", "--cores", "1"],
-            ["--threads", "257"], ["--cores", "257"],
-            ["--model-root", str(self.root / "missing")], ["--model-root", str(self.archive())],
+            ["--threads", "0"],
+            ["--cores", "-2"],
+            ["--threads", "1", "--cores", "1"],
+            ["--threads", "257"],
+            ["--cores", "257"],
+            ["--model-root", str(self.root / "missing")],
+            ["--model-root", str(self.archive())],
         ):
-            result = subprocess.run(command + options, input=b"", capture_output=True, check=False, timeout=15)
+            result = subprocess.run(
+                command + options,
+                input=b"",
+                capture_output=True,
+                check=False,
+                timeout=15,
+            )
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, b"")
             self.assertIn(b"error", result.stderr)
         result = subprocess.run(
             command + ["--presegmented", "--direct-only"],
-            input=b'bad\n{"op":"loaded_pairs"}\n', capture_output=True, check=True, timeout=15,
+            input=b'bad\n{"op":"loaded_pairs"}\n',
+            capture_output=True,
+            check=True,
+            timeout=15,
         )
         self.assertEqual(result.stderr, b"")
         error, success = map(json.loads, result.stdout.splitlines())
@@ -292,10 +345,22 @@ class Protocol(ModelTest):
     def test_cli_model_root_is_used_for_loads(self):
         (self.root / "bad").write_bytes(b"not a zip")
         result = subprocess.run(
-            [sys.executable, "-B", "-m", "pairglot", "worker", "--model-root", str(self.root)],
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "pairglot",
+                "worker",
+                "--model-root",
+                str(self.root),
+            ],
             input=b'{"op":"load","path":"../bad"}\n{"op":"load","path":"bad"}\n',
-            capture_output=True, check=True, timeout=15,
+            capture_output=True,
+            check=True,
+            timeout=15,
         )
         self.assertEqual(result.stderr, b"")
         replies = list(map(json.loads, result.stdout.splitlines()))
-        self.assertEqual([r["error"]["code"] for r in replies], ["InvalidRequest", "InvalidPackage"])
+        self.assertEqual(
+            [r["error"]["code"] for r in replies], ["InvalidRequest", "InvalidPackage"]
+        )

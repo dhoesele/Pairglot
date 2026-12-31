@@ -50,18 +50,35 @@ def sample(stage, n, start, counts, live, runtime):
         # len(vocab) includes transient lexemes discarded at zone exit.
         memory.update(live_lexemes=sum(1 for _ in vocab), strings=len(vocab.strings))
     # Exclude the transient descriptor that listdir itself opens.
-    fds = sum(os.path.exists(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd"))
-    print(json.dumps(dict(
-        stage=stage, n=n, seconds=round(time.monotonic() - start, 3),
-        **memory, ru_maxrss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-        threads=len(os.listdir("/proc/self/task")), fds=fds,
-        residents=len(runtime.loaded_pairs()), live_native=len(live), **counts,
-    )), flush=True)
+    fds = sum(
+        os.path.exists(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd")
+    )
+    print(
+        json.dumps(
+            dict(
+                stage=stage,
+                n=n,
+                seconds=round(time.monotonic() - start, 3),
+                **memory,
+                ru_maxrss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                threads=len(os.listdir("/proc/self/task")),
+                fds=fds,
+                residents=len(runtime.loaded_pairs()),
+                live_native=len(live),
+                **counts,
+            )
+        ),
+        flush=True,
+    )
 
 
 def check_result(result, expected_steps):
     scores = result["step_scores"]
-    if not result["text"] or len(scores) != expected_steps or not all(0 <= p <= 1 for p in scores):
+    if (
+        not result["text"]
+        or len(scores) != expected_steps
+        or not all(0 <= p <= 1 for p in scores)
+    ):
         raise AssertionError("Invalid translation response")
     if result["score"] != min(scores):
         raise AssertionError("Incorrect score aggregation")
@@ -74,11 +91,24 @@ def run(args):
     if not args.presegmented:
         packages.extend(["spacy", "preshed", "xx_sent_ud_sm"])
     versions = {name: version(name) for name in packages}
-    print(json.dumps({
-        "case": args.case, "count": args.count, "warmup": args.warmup, "seed": args.seed, "split": not args.presegmented,
-        "python": platform.python_version(), "platform": platform.system(), "kernel": platform.release(),
-        "arch": platform.machine(), "cpus": sorted(cpus), "versions": versions,
-    }), flush=True)
+    print(
+        json.dumps(
+            {
+                "case": args.case,
+                "count": args.count,
+                "warmup": args.warmup,
+                "seed": args.seed,
+                "split": not args.presegmented,
+                "python": platform.python_version(),
+                "platform": platform.system(),
+                "kernel": platform.release(),
+                "arch": platform.machine(),
+                "cpus": sorted(cpus),
+                "versions": versions,
+            }
+        ),
+        flush=True,
+    )
     counts = Counter(engines=0, tokenizers=0, translations=0, scores=0)
     live = weakref.WeakSet()
     instrument(counts, live)
@@ -96,7 +126,9 @@ def run(args):
             pair = runtime.load(args.archive)
             if pivot:
                 if other[1] != "en" or pair[0] != "en" or other[0] == pair[1]:
-                    raise ValueError("Use an English source archive and a matching English target --other.")
+                    raise ValueError(
+                        "Use an English source archive and a matching English target --other."
+                    )
                 pair = other[0], pair[1]
             sample("loaded", 0, start, counts, live, runtime)
         for i in range(args.count + args.warmup):
@@ -129,19 +161,38 @@ def run(args):
     total = args.warmup + args.count
     engines = (total if cycles else 1) + int(bool(args.other))
     calls = total * (2 if cycles or pivot else 1) + int(cycles)
-    if live or counts != {"engines": engines, "tokenizers": engines, "translations": calls, "scores": calls}:
-        raise AssertionError("Unexpected construction, inference, scoring or release counts")
+    if live or counts != {
+        "engines": engines,
+        "tokenizers": engines,
+        "translations": calls,
+        "scores": calls,
+    }:
+        raise AssertionError(
+            "Unexpected construction, inference, scoring or release counts"
+        )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="English to German archive")
-    parser.add_argument("--case", choices=["fixed", "unique", "varying", "pivot", "cycles"], required=True)
-    parser.add_argument("--other", type=Path, help="Spanish to English archive for pivot or cycles")
-    parser.add_argument("--count", type=int, required=True, help="Measured requests or load cycles")
+    parser.add_argument(
+        "--case",
+        choices=["fixed", "unique", "varying", "pivot", "cycles"],
+        required=True,
+    )
+    parser.add_argument(
+        "--other", type=Path, help="Spanish to English archive for pivot or cycles"
+    )
+    parser.add_argument(
+        "--count", type=int, required=True, help="Measured requests or load cycles"
+    )
     parser.add_argument("--warmup", type=int, default=20)
-    parser.add_argument("--presegmented", action="store_true", help="Measure without spaCy")
-    parser.add_argument("--every", type=int, help="Sample interval (default roughly ten samples)")
+    parser.add_argument(
+        "--presegmented", action="store_true", help="Measure without spaCy"
+    )
+    parser.add_argument(
+        "--every", type=int, help="Sample interval (default roughly ten samples)"
+    )
     parser.add_argument("--seed", type=int, default=17)
     options = parser.parse_args()
     if options.every is None:

@@ -11,13 +11,17 @@ def pin_cores(count: int) -> frozenset[int]:
     """Pin this worker before importing numerical libraries or starting threads."""
     bounded_int(count, "cores", MAX_THREADS)
     if sys.platform != "linux" or not hasattr(os, "sched_setaffinity"):
-        raise ValueError("Strict placement requires Linux. Use --threads for a thread budget.")
+        raise ValueError(
+            "Strict placement requires Linux. Use --threads for a thread budget."
+        )
     if (
         "ctranslate2" in sys.modules
         or "numpy" in sys.modules
         or len(list(Path("/proc/self/task").iterdir())) != 1
     ):
-        raise RuntimeError("Pin cores at worker startup before native imports or other threads.")
+        raise RuntimeError(
+            "Pin cores at worker startup before native imports or other threads."
+        )
     allowed = os.sched_getaffinity(0)
     representatives = {}
     for cpu in sorted(allowed):

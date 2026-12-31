@@ -42,9 +42,13 @@ def _parts(text, nlp):
             with nlp.memory_zone():
                 starts = [sent.start_char for sent in nlp(line).sents]
         except Exception:  # noqa: BLE001 - spaCy errors can include the source line.
-            raise TranslationError("Could not split a line with xx_sent_ud_sm.") from None
+            raise TranslationError(
+                "Could not split a line with xx_sent_ud_sm."
+            ) from None
         if not starts:
-            raise TranslationError("xx_sent_ud_sm returned no sentences for a nonblank line.")
+            raise TranslationError(
+                "xx_sent_ud_sm returned no sentences for a nonblank line."
+            )
 
         # Slice up to the next start so even whitespace omitted by spaCy survives.
         start = 0
@@ -71,18 +75,20 @@ def _segment(model, source):
     tokens = result.hypotheses[0]
     if not tokens or tokens[-1] != model.eos or len(tokens) > model.max_decoding_length:
         raise TranslationError("Incomplete output. Try a shorter segment.")
-    if tokens[:len(prefix)] != prefix or model.eos in tokens[:-1]:
+    if tokens[: len(prefix)] != prefix or model.eos in tokens[:-1]:
         raise TranslationError("Unexpected target prefix or end token.")
 
     # score_batch adds EOS and skips the forced prefix via offset.
     (scored,) = model.engine.score_batch(
         [source], [tokens[:-1]], offset=len(prefix), max_input_length=0
     )
-    expected = tokens[len(prefix):]
+    expected = tokens[len(prefix) :]
     log_probs = scored.log_probs
     if scored.tokens != expected or len(log_probs) != len(expected):
         raise TranslationError("Scored tokens do not match the generated output.")
-    if not all(type(p) in (float, int) and math.isfinite(p) and p <= 0 for p in log_probs):
+    if not all(
+        type(p) in (float, int) and math.isfinite(p) and p <= 0 for p in log_probs
+    ):
         raise TranslationError("Invalid token log probabilities.")
     text = model.tokenizer.decode_pieces(expected[:-1])
     if not valid_text(text) or not text.strip():
@@ -128,4 +134,9 @@ def translate_steps(text, route, models, nlp):
     for i, part in enumerate(parts):
         if body := part.strip():
             parts[i] = part.replace(body, next(translated), 1)
-    return {"text": "".join(parts), "score": min(scores), "route": route, "step_scores": scores}
+    return {
+        "text": "".join(parts),
+        "score": min(scores),
+        "route": route,
+        "step_scores": scores,
+    }

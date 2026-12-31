@@ -20,7 +20,11 @@ class Splitting(ModelTest):
         r = self.runtime
         self.load()
         self.load("ar", "en")
-        for text, src, dst in (("", "en", "de"), (" \r\n", "en", "de"), ("hi", "en", "en")):
+        for text, src, dst in (
+            ("", "en", "de"),
+            (" \r\n", "en", "de"),
+            ("hi", "en", "en"),
+        ):
             self.assertIsNone(r.translate(text, src, dst)["score"])
         with self.assertRaises(ValueError):
             r.translate("\udfff", "en", "de")
@@ -50,7 +54,9 @@ class Splitting(ModelTest):
             a = pool.submit(translate, "Hello", "en", "de")
             b = pool.submit(translate, "Hola", "es", "en")
             start.wait(5)
-            self.assertEqual([a.result(timeout=5), b.result(timeout=5)], ["Hello", "Hola"])
+            self.assertEqual(
+                [a.result(timeout=5), b.result(timeout=5)], ["Hello", "Hola"]
+            )
         self.spacy.load.assert_called_once()
         self.assertCountEqual(self.runtime._nlp.lines, ["Hello", "Hola"])
 
@@ -99,7 +105,9 @@ class Splitting(ModelTest):
         breaks = "\r\n\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
         text = f"\t\r\n{line}{breaks}\u3000\n   fin\t\r\n"
         result = self.runtime.translate(text, "en", "de")
-        expected = f"\t\r\n \t[🙂 Cafe\u0301]\u2003\t[雪]  {breaks}\u3000\n   [fin]\t\r\n"
+        expected = (
+            f"\t\r\n \t[🙂 Cafe\u0301]\u2003\t[雪]  {breaks}\u3000\n   [fin]\t\r\n"
+        )
         self.assertEqual(result["text"], expected)
         self.assertEqual(model.tokenizer.encoded, ["🙂 Cafe\u0301", "雪", "fin"])
         nlp = self.runtime._nlp
@@ -112,12 +120,16 @@ class Splitting(ModelTest):
             pair = r.load(self.archive())
             text = "  Two. Sentences! \r\n\t\u2029  一。二！\t"
             self.assertEqual(r.translate(text, *pair)["text"], text)
-            self.assertEqual(r._models[pair].tokenizer.encoded, ["Two. Sentences!", "一。二！"])
+            self.assertEqual(
+                r._models[pair].tokenizer.encoded, ["Two. Sentences!", "一。二！"]
+            )
             self.assertIsNone(r._nlp)
 
     def test_worker_missing_model_is_recoverable_without_fallback(self):
         model = self.load()
-        request = json.dumps({"op": "translate", "text": "Hello.", "source": "en", "target": "de"}).encode()
+        request = json.dumps(
+            {"op": "translate", "text": "Hello.", "source": "en", "target": "de"}
+        ).encode()
         with patch.object(self.spacy, "load", side_effect=OSError("private path")):
             reply, close = _reply(self.runtime, request)
         self.assertFalse(close)
@@ -157,7 +169,9 @@ class Splitting(ModelTest):
         self.assertEqual(self.spacy.load.call_count, 1)
 
 
-@unittest.skipUnless(find_spec("spacy") and find_spec("xx_sent_ud_sm"), "Install spaCy and xx_sent_ud_sm")
+@unittest.skipUnless(
+    find_spec("spacy") and find_spec("xx_sent_ud_sm"), "Install spaCy and xx_sent_ud_sm"
+)
 class Multilingual(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

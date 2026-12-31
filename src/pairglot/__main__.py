@@ -85,7 +85,10 @@ def _serve(runtime, source, destination, model_root=None):
         if len(line) > _MAX_LINE_BYTES:
             while line and not line.endswith(b"\n"):
                 line = source.readline(64 * 1024)
-            error = {"code": "InvalidRequest", "message": "Request line exceeds the size limit."}
+            error = {
+                "code": "InvalidRequest",
+                "message": "Request line exceeds the size limit.",
+            }
             reply, closing = {"ok": False, "error": error}, False
         else:
             reply, closing = _reply(runtime, line, model_root)
@@ -103,17 +106,28 @@ def main():
     worker = commands.add_parser("worker", help="Serve JSON Lines on stdin")
     cpu = worker.add_mutually_exclusive_group()
     cpu.add_argument(
-        "--threads", type=int, default=1, help=f"Inference threads (1–{MAX_THREADS}, default 1)"
+        "--threads",
+        type=int,
+        default=1,
+        help=f"Inference threads (1–{MAX_THREADS}, default 1)",
     )
     cpu.add_argument(
-        "--cores", type=int, help=f"Pin to N distinct Linux cores and use N threads (1–{MAX_THREADS})"
+        "--cores",
+        type=int,
+        help=f"Pin to N distinct Linux cores and use N threads (1–{MAX_THREADS})",
     )
     worker.add_argument(
-        "--model-root", type=Path, metavar="DIR",
+        "--model-root",
+        type=Path,
+        metavar="DIR",
         help="Resolve model paths under DIR and restrict loads to that directory",
     )
-    worker.add_argument("--direct-only", action="store_true", help="Disable the English pivot")
-    worker.add_argument("--presegmented", action="store_true", help="One segment per line, skip spaCy")
+    worker.add_argument(
+        "--direct-only", action="store_true", help="Disable the English pivot"
+    )
+    worker.add_argument(
+        "--presegmented", action="store_true", help="One segment per line, skip spaCy"
+    )
     args = parser.parse_args()
     try:
         if args.model_root is not None:
@@ -124,7 +138,9 @@ def main():
             pin_cores(args.cores)
             args.threads = args.cores
         runtime = Runtime(
-            threads=args.threads, via_english=not args.direct_only, split=not args.presegmented
+            threads=args.threads,
+            via_english=not args.direct_only,
+            split=not args.presegmented,
         )
     except (ValueError, RuntimeError, OSError) as exc:
         parser.error(str(exc))

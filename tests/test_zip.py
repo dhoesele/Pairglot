@@ -23,14 +23,36 @@ class DirectoryLimits(ModelTest):
                 with path.open("wb") as stream:
                     stream.seek(size)
                     if zip64:
-                        stream.write(struct.pack(
-                            "<4sQHHIIQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, 1, 1, size, 0,
-                        ))
+                        stream.write(
+                            struct.pack(
+                                "<4sQHHIIQQQQ",
+                                b"PK\x06\x06",
+                                44,
+                                45,
+                                45,
+                                0,
+                                0,
+                                1,
+                                1,
+                                size,
+                                0,
+                            )
+                        )
                         stream.write(struct.pack("<4sIQI", b"PK\x06\x07", 0, size, 1))
                     # The ordinary record can look small even with a ZIP64 locator.
-                    stream.write(struct.pack(
-                        "<4sHHHHIIH", b"PK\x05\x06", 0, 0, 1, 1, 46 if zip64 else size, 0, 0,
-                    ))
+                    stream.write(
+                        struct.pack(
+                            "<4sHHHHIIH",
+                            b"PK\x05\x06",
+                            0,
+                            0,
+                            1,
+                            1,
+                            46 if zip64 else size,
+                            0,
+                            0,
+                        )
+                    )
                 self.reject_before_zipfile(path, "oversized ZIP directory")
 
     def test_entry_count_limit_and_inconsistent_counts(self):
@@ -53,7 +75,9 @@ class DirectoryLimits(ModelTest):
         with patch("pairglot._model._MAX_ARCHIVE", len(original) - 1):
             self.reject_before_zipfile(path, "archive size limit")
         for bad in (
-            original[:-1], original + b"trailing", original + b"PK\x05\x06",
+            original[:-1],
+            original + b"trailing",
+            original + b"PK\x05\x06",
             original[:-22] + b"PK\x06\x07" + b"\xff" * 16 + original[-22:],
             original.replace(b"PK\x01\x02", b"bad!"),
         ):
@@ -62,7 +86,10 @@ class DirectoryLimits(ModelTest):
 
     def test_valid_deflated_zip64_with_maximum_comment(self):
         path = self.root / "zip64"
-        with patch("zipfile.ZIP64_LIMIT", 1), ZipFile(path, "w", ZIP_DEFLATED) as archive:
+        with (
+            patch("zipfile.ZIP64_LIMIT", 1),
+            ZipFile(path, "w", ZIP_DEFLATED) as archive,
+        ):
             for name, value in members().items():
                 archive.writestr("package/" + name, value)
             archive.comment = b"x" * 65535

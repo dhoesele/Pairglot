@@ -8,7 +8,11 @@ from tests.support import ModelTest
 
 class Text(ModelTest):
     def test_no_inference_no_route_needed(self):
-        for text, src, dst in (("", "en", "de"), (" \t\n\r\n\u3000", "es", "de"), ("Olá!", "pt", "pt")):
+        for text, src, dst in (
+            ("", "en", "de"),
+            (" \t\n\r\n\u3000", "es", "de"),
+            ("Olá!", "pt", "pt"),
+        ):
             self.assertEqual(
                 self.runtime.translate(text, src, dst),
                 {"text": text, "score": None, "step_scores": [], "route": [src]},
@@ -20,18 +24,26 @@ class Text(ModelTest):
     def test_unicode_spacing_line_endings_and_punctuation(self):
         model = self.load()
         model.engine.generate = lambda words: [f"[{words[0]}]"]
-        first = ' \tHéllo_world!  3.14?\t“Qué?” ok.'
+        first = " \tHéllo_world!  3.14?\t“Qué?” ok."
         self.boundaries[first] = (0, first.index("3.14"), first.index("“"))
         self.boundaries["你好。猫！　犬？"] = (0, 3, 6)
-        text = first + '\r\n \r\n\n你好。猫！　犬？\r  Tschüss. \t'
+        text = first + "\r\n \r\n\n你好。猫！　犬？\r  Tschüss. \t"
         result = self.runtime.translate(text, "en", "de")
         self.assertEqual(
             result["text"],
-            ' \t[Héllo_world!]  [3.14?]\t[“Qué?” ok.]\r\n \r\n\n[你好。][猫！]　[犬？]\r  [Tschüss.] \t',
+            " \t[Héllo_world!]  [3.14?]\t[“Qué?” ok.]\r\n \r\n\n[你好。][猫！]　[犬？]\r  [Tschüss.] \t",
         )
         self.assertEqual(
             model.tokenizer.encoded,
-            ["Héllo_world!", "3.14?", "“Qué?” ok.", "你好。", "猫！", "犬？", "Tschüss."],
+            [
+                "Héllo_world!",
+                "3.14?",
+                "“Qué?” ok.",
+                "你好。",
+                "猫！",
+                "犬？",
+                "Tschüss.",
+            ],
         )
 
     def test_presegmented(self):
@@ -39,7 +51,10 @@ class Text(ModelTest):
             pair = r.load(self.archive())
             text = '  Dr. J. is here! "Hi."  \r\n\r\n 一。二！三？\r\n'
             self.assertEqual(r.translate(text, *pair)["text"], text)
-            self.assertEqual(r._models[pair].tokenizer.encoded, ['Dr. J. is here! "Hi."', "一。二！三？"])
+            self.assertEqual(
+                r._models[pair].tokenizer.encoded,
+                ['Dr. J. is here! "Hi."', "一。二！三？"],
+            )
 
     def test_unicode_line_and_paragraph_separators(self):
         model = self.load()
@@ -49,7 +64,9 @@ class Text(ModelTest):
 
     def test_preflight_all_source_lengths_per_step(self):
         model = self.load(max_input_length=3)
-        with patch.object(model.tokenizer, "encode", side_effect=lambda text, **_: list(text)):
+        with patch.object(
+            model.tokenizer, "encode", side_effect=lambda text, **_: list(text)
+        ):
             with self.assertRaisesRegex(TranslationError, "3 input pieces"):
                 self.runtime.translate("OK.\nlong", "en", "de")
             self.assertEqual(model.engine.translations, 0)
@@ -80,7 +97,9 @@ class Text(ModelTest):
         model = self.load()
         private = "private request"
         for failure in (RuntimeError(private), UnicodeError(private), None):
-            with patch.object(model.tokenizer, "decode_pieces", return_value="", side_effect=failure):
+            with patch.object(
+                model.tokenizer, "decode_pieces", return_value="", side_effect=failure
+            ):
                 with self.assertRaises(TranslationError) as error:
                     self.runtime.translate(private, "en", "de")
                 self.assertNotIn(private, str(error.exception))
@@ -97,7 +116,9 @@ class Scores(ModelTest):
     def test_low_score_returns_the_unmodified_translation_once(self):
         model = self.load()
         model.engine.generate = lambda src: ["wrong", "_answer"]
-        scored = SimpleNamespace(tokens=["wrong", "_answer", "</s>"], log_probs=[math.log(0.01)] * 3)
+        scored = SimpleNamespace(
+            tokens=["wrong", "_answer", "</s>"], log_probs=[math.log(0.01)] * 3
+        )
         with patch.object(model.engine, "score_batch", return_value=[scored]) as score:
             result = self.runtime.translate("Hello", "en", "de")
         self.assertEqual(set(result), {"text", "score", "route", "step_scores"})
@@ -111,11 +132,17 @@ class Scores(ModelTest):
         self.boundaries["Uno. Dos."] = (0, 5)
         first = self.load("es", "en")
         second = self.load()
-        first.engine.generate = lambda source: ["One."] if source == ["Uno."] else ["T", "wo", "."]
+        first.engine.generate = lambda source: (
+            ["One."] if source == ["Uno."] else ["T", "wo", "."]
+        )
         second.engine.generate = lambda source: ["Z."]
         steps = [
             [SimpleNamespace(tokens=["One.", "</s>"], log_probs=[math.log(0.25), 0.0])],
-            [SimpleNamespace(tokens=["T", "wo", ".", "</s>"], log_probs=[math.log(0.81)] * 4)],
+            [
+                SimpleNamespace(
+                    tokens=["T", "wo", ".", "</s>"], log_probs=[math.log(0.81)] * 4
+                )
+            ],
         ]
         with patch.object(first.engine, "score_batch", side_effect=steps):
             result = self.runtime.translate("Uno. Dos.", "es", "de")
@@ -131,10 +158,19 @@ class Scores(ModelTest):
         self.assertEqual(result["text"], "Hi")
         self.assertEqual(model.tokenizer.decoded, [["Hi"]])
         self.assertEqual(model.engine.last_score, ([["Hi"]], [["<de>", "Hi"]], 1, 0))
-        self.assertEqual(model.engine.last_options, {
-            "target_prefix": [["<de>"]], "beam_size": 4, "length_penalty": 0.2, "num_hypotheses": 1,
-            "replace_unknowns": True, "return_end_token": True, "max_input_length": 0, "max_decoding_length": 256,
-        })
+        self.assertEqual(
+            model.engine.last_options,
+            {
+                "target_prefix": [["<de>"]],
+                "beam_size": 4,
+                "length_penalty": 0.2,
+                "num_hypotheses": 1,
+                "replace_unknowns": True,
+                "return_end_token": True,
+                "max_input_length": 0,
+                "max_decoding_length": 256,
+            },
+        )
 
     def test_malformed_hypotheses(self):
         pair = self.runtime.load(self.archive(target_prefix="<de>"))
@@ -151,8 +187,18 @@ class Scores(ModelTest):
 
     def test_bad_log_probabilities_counts_and_alignment(self):
         model = self.load()
-        for probs in ([], [-1], [-1, -2, -3], [-1, math.nan], [math.inf, 0], [-math.inf, 0],
-                      [0.01, -1.0], ["invalid", 0], [False, 0], [-1e308, -1e308]):
+        for probs in (
+            [],
+            [-1],
+            [-1, -2, -3],
+            [-1, math.nan],
+            [math.inf, 0],
+            [-math.inf, 0],
+            [0.01, -1.0],
+            ["invalid", 0],
+            [False, 0],
+            [-1e308, -1e308],
+        ):
             scored = SimpleNamespace(tokens=["A", "</s>"], log_probs=probs)
             with (
                 self.subTest(probs=probs),

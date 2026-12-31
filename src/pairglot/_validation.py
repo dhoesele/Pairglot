@@ -41,6 +41,8 @@ def _finite_float(value):
 
 def read_json(data):
     return json.loads(
-        data.decode("utf-8"), object_pairs_hook=_unique_fields,
-        parse_constant=_finite_float, parse_float=_finite_float,
+        data.decode("utf-8"),
+        object_pairs_hook=_unique_fields,
+        parse_constant=_finite_float,
+        parse_float=_finite_float,
     )

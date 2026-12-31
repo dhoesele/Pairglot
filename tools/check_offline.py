@@ -18,8 +18,10 @@ class _ArgCmp(ctypes.Structure):
     """libseccomp's scmp_arg_cmp for a syscall argument comparison."""
 
     _fields_ = [
-        ("arg", ctypes.c_uint), ("op", ctypes.c_int),
-        ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64),
+        ("arg", ctypes.c_uint),
+        ("op", ctypes.c_int),
+        ("datum_a", ctypes.c_uint64),
+        ("datum_b", ctypes.c_uint64),
     ]
 
 
@@ -44,7 +46,9 @@ def deny_network():
         ne, eq = 1, 4  # SCMP_CMP_NE, SCMP_CMP_EQ
         for op, action in ((ne, kill_process), (eq, 0x00050000 | errno.EPERM)):
             family = _ArgCmp(0, op, socket.AF_INET6, 0)
-            if number < 0 or lib.seccomp_rule_add_array(ctx, action, number, 1, ctypes.byref(family)):
+            if number < 0 or lib.seccomp_rule_add_array(
+                ctx, action, number, 1, ctypes.byref(family)
+            ):
                 raise RuntimeError("Could not block socket creation")
         for name in sockets + rings:
             number = lib.seccomp_syscall_resolve_name(name)
@@ -52,14 +56,18 @@ def deny_network():
                 raise RuntimeError(f"Could not block {name!r}")
             if name in rings:
                 # The filter must trigger even with invalid arguments.
-                probes[name] = f"import ctypes; ctypes.CDLL(None).syscall({number}, 0, 0, 0, 0, 0, 0)"
+                probes[name] = (
+                    f"import ctypes; ctypes.CDLL(None).syscall({number}, 0, 0, 0, 0, 0, 0)"
+                )
         if lib.seccomp_load(ctx):
             raise RuntimeError("Could not enforce the network filter")
     finally:
         lib.seccomp_release(ctx)
 
     for name, program in probes.items():
-        probe = subprocess.run([sys.executable, "-I", "-B", "-c", program], check=False, timeout=10)
+        probe = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", program], check=False, timeout=10
+        )
         if probe.returncode != -signal.SIGSYS:
             raise AssertionError(f"Network filter control did not trigger for {name!r}")
     try:
@@ -123,17 +131,40 @@ def check(path, work):
     load = {"op": "load", "path": path.name}
     unload = {"op": "unload", "source": pair[0], "target": pair[1]}
     lines = [load, request, None, request, unload, load, request, {"op": "close"}]
-    data = b"".join((json.dumps(item).encode() if item else b"\xff") + b"\n" for item in lines)
-    command = [sys.executable, "-I", "-B", "-m", "pairglot", "worker", "--model-root", str(path.parent)]
+    data = b"".join(
+        (json.dumps(item).encode() if item else b"\xff") + b"\n" for item in lines
+    )
+    command = [
+        sys.executable,
+        "-I",
+        "-B",
+        "-m",
+        "pairglot",
+        "worker",
+        "--model-root",
+        str(path.parent),
+    ]
     for flags, result in (([], expected), (["--presegmented"], presegmented)):
         child = subprocess.run(
-            command + flags, input=data, capture_output=True, check=True, timeout=60, cwd=work,
+            command + flags,
+            input=data,
+            capture_output=True,
+            check=True,
+            timeout=60,
+            cwd=work,
         )
         responses = [json.loads(line) for line in child.stdout.splitlines()]
         assert [r["ok"] for r in responses] == [item is not None for item in lines]
-        assert responses[1] == responses[3] == responses[6] == {"ok": True, "result": result}
+        assert (
+            responses[1]
+            == responses[3]
+            == responses[6]
+            == {"ok": True, "result": result}
+        )
     assert attempts in ([], [ipv6_probe]), attempts
-    assert not any(p for p in work.rglob("*") if p.is_file()), "Unexpected cache or temporary file"
+    assert not any(p for p in work.rglob("*") if p.is_file()), (
+        "Unexpected cache or temporary file"
+    )
     print("Library and both worker modes passed offline.")
     if attempts:
         print("The filter denied one IPv6 capability probe during library import.")
