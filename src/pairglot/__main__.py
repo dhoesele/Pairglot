@@ -34,8 +34,6 @@ def _model_path(path, root):
 
 
 def _dispatch(runtime, request, model_root=None):
-    if not isinstance(request, dict):
-        raise ValueError("Expected a JSON object.")
     op = request.pop("op", None)
     keys = request.keys()
     load_keys = {"path", "max_input_length", "max_decoding_length"}
@@ -58,9 +56,11 @@ def _dispatch(runtime, request, model_root=None):
 def _reply(runtime, line, model_root=None):
     try:
         request = read_json(line)
-        closing = isinstance(request, dict) and request.get("op") == "close"
-        result = _dispatch(runtime, request, model_root)
-        return {"ok": True, "result": result}, closing
+        if isinstance(request, dict):
+            closing = request.get("op") == "close"
+            result = _dispatch(runtime, request, model_root)
+            return {"ok": True, "result": result}, closing
+        code, message = "InvalidRequest", "Expected a JSON object."
     except (UnicodeError, json.JSONDecodeError, RecursionError):
         code, message = "InvalidRequest", "Expected one UTF-8 JSON object per line."
     except ValueError as exc:
@@ -75,7 +75,7 @@ def _reply(runtime, line, model_root=None):
         code, message = "IOError", "Could not access a local file."
     except ExceptionGroup:
         code, message = "CleanupError", "Model cleanup failed. Retry close."
-    except Exception:
+    except Exception:  # noqa: BLE001 - Redact unexpected failures and keep serving.
         code, message = "InternalError", "Worker operation failed."
     return {"ok": False, "error": {"code": code, "message": message}}, False
 

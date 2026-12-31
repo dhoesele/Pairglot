@@ -84,9 +84,9 @@ class Protocol(ModelTest):
     def test_worker_default_splits_and_presegmented_skips_spacy(self):
         self.boundaries["One. Two."] = (0, 5)
         requests = [
-            dict(op="load", path=str(self.archive())),
-            dict(op="translate", text="One. Two.\r\n\nThree.", source="en", target="de"),
-            dict(op="close"),
+            {"op": "load", "path": str(self.archive())},
+            {"op": "translate", "text": "One. Two.\r\n\nThree.", "source": "en", "target": "de"},
+            {"op": "close"},
         ]
         data = b"".join(json.dumps(item).encode() + b"\n" for item in requests)
         for flags, pieces in (
@@ -140,7 +140,7 @@ class Protocol(ModelTest):
         outside = self.archive("es", "en").rename(self.root / "models-other")
 
         def load(path):
-            return _reply(self.runtime, json.dumps(dict(op="load", path=str(path))).encode(), root)[0]
+            return _reply(self.runtime, json.dumps({"op": "load", "path": str(path)}).encode(), root)[0]
 
         with patch.object(self.runtime, "load", side_effect=AssertionError):
             denied = load(outside)
@@ -164,7 +164,7 @@ class Protocol(ModelTest):
         except OSError as exc:
             self.skipTest(f"Symlinks unavailable: {exc}")
         lines = b"".join(
-            json.dumps(dict(op="load", path=name)).encode() + b"\n"
+            json.dumps({"op": "load", "path": name}).encode() + b"\n"
             for name in ("escape", "broken", "loop", "alias")
         )
         output = io.BytesIO()
@@ -178,21 +178,21 @@ class Protocol(ModelTest):
 
     def test_json_lines_recovery_unicode_explicit_close(self):
         path = self.archive()
-        request = dict(op="translate", source="en", target="de", text="Héllo.\r\n你好！")
-        direction = dict(source="en", target="de")
+        request = {"op": "translate", "source": "en", "target": "de", "text": "Héllo.\r\n你好！"}
+        direction = {"source": "en", "target": "de"}
         inputs = [
-            dict(op="load", path=str(path)),
-            dict(op="loaded_pairs"),
-            dict(op="is_loaded", **direction),
-            dict(op="translate", text=42, **direction),
+            {"op": "load", "path": str(path)},
+            {"op": "loaded_pairs"},
+            {"op": "is_loaded", **direction},
+            {"op": "translate", "text": 42, **direction},
             request,
-            dict(op="unload", **direction),
-            dict(op="unload", **direction),
+            {"op": "unload", **direction},
+            {"op": "unload", **direction},
             request,
-            dict(op="load", path=str(path)),
+            {"op": "load", "path": str(path)},
             request,
-            dict(op="close"),
-            dict(op="loaded_pairs"),
+            {"op": "close"},
+            {"op": "loaded_pairs"},
         ]
         lines = b"".join(json.dumps(item, ensure_ascii=False).encode() + b"\n" for item in inputs)
         output = io.BytesIO()
@@ -234,6 +234,17 @@ class Protocol(ModelTest):
             self.assertNotIn(private, json.dumps(reply).encode())
         self.assertTrue(_reply(self.runtime, b'{"op":"loaded_pairs"}')[0]["ok"])
 
+    def test_internal_type_errors_are_redacted_and_recoverable(self):
+        source = io.BytesIO(b'[]\n{"op":"loaded_pairs"}\n{"op":"loaded_pairs"}\n')
+        output = io.BytesIO()
+        with patch.object(self.runtime, "loaded_pairs", side_effect=[TypeError("SECRET"), ()]):
+            _serve(self.runtime, source, output)
+        invalid, internal, success = map(json.loads, output.getvalue().splitlines())
+        self.assertEqual(invalid["error"]["code"], "InvalidRequest")
+        self.assertEqual(internal["error"]["code"], "InternalError")
+        self.assertNotIn(b"SECRET", output.getvalue())
+        self.assertEqual(success, {"ok": True, "result": []})
+
     def test_operational_errors_and_limit_options(self):
         def send(**request):
             return _reply(self.runtime, json.dumps(request).encode())[0]
@@ -265,7 +276,7 @@ class Protocol(ModelTest):
             ["--threads", "257"], ["--cores", "257"],
             ["--model-root", str(self.root / "missing")], ["--model-root", str(self.archive())],
         ):
-            result = subprocess.run(command + options, input=b"", capture_output=True, timeout=15)
+            result = subprocess.run(command + options, input=b"", capture_output=True, check=False, timeout=15)
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, b"")
             self.assertIn(b"error", result.stderr)

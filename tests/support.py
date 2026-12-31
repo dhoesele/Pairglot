@@ -14,7 +14,7 @@ from pairglot import Runtime
 
 
 def members(source="en", target="de", **meta):
-    metadata = dict(type="translate", from_code=source, to_code=target, links=[])
+    metadata = {"type": "translate", "from_code": source, "to_code": target, "links": []}
     metadata.update(meta)
     return {
         "metadata.json": json.dumps(metadata),

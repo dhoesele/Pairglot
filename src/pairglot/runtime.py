@@ -103,7 +103,7 @@ class Runtime:
             if not valid_text(text):
                 raise ValueError("Expected a valid Unicode text string.")
             if source == target or not text or text.isspace():
-                return dict(text=text, score=None, route=[source], step_scores=[])
+                return {"text": text, "score": None, "route": [source], "step_scores": []}
             route = self._route(source, target)
             if self._split and self._nlp is None:
                 self._nlp = load_splitter()
@@ -132,7 +132,7 @@ class Runtime:
             for pair in tuple(self._models):
                 try:
                     self._unload(pair)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - Attempt every unload.
                     exc.add_note(f"Could not release {pair[0]} -> {pair[1]}.")
                     errors.append(exc)
             if errors:

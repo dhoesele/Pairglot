@@ -104,7 +104,7 @@ class Placement(unittest.TestCase):
         if siblings is None:
             self.skipTest("No accessible sibling threads")
         result = subprocess.run(
-            self.command(siblings, "--cores", "2"), input=b"", capture_output=True, timeout=10,
+            self.command(siblings, "--cores", "2"), input=b"", capture_output=True, check=False, timeout=10,
         )
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, b"")

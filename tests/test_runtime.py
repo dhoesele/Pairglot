@@ -1,7 +1,6 @@
 import math
 import shutil
 import threading
-import unittest
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -33,7 +32,7 @@ class Lifecycle(ModelTest):
             model = r._models[pair]
             refs = [weakref.ref(item) for item in (model, model.engine, model.tokenizer)]
             self.assertFalse(model.engine.directory.exists())
-            self.assertEqual(model.engine.options, dict(device="cpu", inter_threads=1, intra_threads=1))
+            self.assertEqual(model.engine.options, {"device": "cpu", "inter_threads": 1, "intra_threads": 1})
             self.assertTrue(r.is_loaded(*pair))
             snapshot = r.loaded_pairs()
             path.unlink()
@@ -67,9 +66,11 @@ class Lifecycle(ModelTest):
         r = self.runtime
         pair = r.load(path)
         other = shutil.copyfile(path, self.root / "other.argosmodel")
-        with patch.object(self.native, "Translator", side_effect=AssertionError):
-            with self.assertRaises(ModelConflict):
-                r.load(other)
+        with (
+            patch.object(self.native, "Translator", side_effect=AssertionError),
+            self.assertRaises(ModelConflict),
+        ):
+            r.load(other)
         path.write_bytes(b"broken")
         self.assertEqual(r.load(path), pair)
         self.assertEqual(r.translate("still works", *pair)["text"], "still works")
@@ -114,10 +115,9 @@ class Lifecycle(ModelTest):
 
     def test_close_on_exception_and_closed_state(self):
         r = self.runtime
-        with self.assertRaisesRegex(RuntimeError, "caller"):
-            with r:
-                engine = self.load().engine
-                raise RuntimeError("caller")
+        with self.assertRaisesRegex(RuntimeError, "caller"), r:
+            engine = self.load().engine
+            raise RuntimeError("caller")
         r.close()
         self.assertEqual(engine.unloads, 1)
         self.assertFalse(engine.model_is_loaded)
@@ -126,9 +126,8 @@ class Lifecycle(ModelTest):
             r.load(self.root / "missing")
         with self.assertRaises(RuntimeClosed):
             r.translate("", "en", "en")
-        with self.assertRaises(RuntimeClosed):
-            with r:
-                pass
+        with self.assertRaises(RuntimeClosed), r:
+            pass
 
     def test_close_attempts_all_and_retries_only_retained_models(self):
         r = self.runtime
@@ -171,9 +170,11 @@ class Lifecycle(ModelTest):
                 engine = model.engine
                 engine.num_active_batches = int(busy)
                 engine.skips = 5
-                with patch("pairglot._model.time.monotonic", side_effect=[10, 11.1]):
-                    with self.assertRaises(TimeoutError):
-                        self.runtime.unload("en", "de")
+                with (
+                    patch("pairglot._model.time.monotonic", side_effect=[10, 11.1]),
+                    self.assertRaises(TimeoutError),
+                ):
+                    self.runtime.unload("en", "de")
                 self.assertIs(model.engine, engine)
                 self.assertIsNotNone(model.tokenizer)
                 self.assertTrue(self.runtime.is_loaded("en", "de"))
@@ -257,9 +258,11 @@ class Routes(ModelTest):
         second.engine.generate = lambda _: ["Deutsch"]
         self.assertEqual(r.translate("Hola.", "es", "de")["text"], "direct")
         self.assertEqual(first.engine.translations, 0)
-        with patch.object(direct.engine, "score_batch", side_effect=RuntimeError("bad score")):
-            with self.assertRaises(TranslationError):
-                r.translate("Hola.", "es", "de")
+        with (
+            patch.object(direct.engine, "score_batch", side_effect=RuntimeError("bad score")),
+            self.assertRaises(TranslationError),
+        ):
+            r.translate("Hola.", "es", "de")
         self.assertEqual(first.engine.translations, 0)
         r.unload("es", "de")
         self.assertFalse(r.is_loaded("es", "de"))

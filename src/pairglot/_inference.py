@@ -1,5 +1,6 @@
 """Short-lived request data, segmentation and model scoring."""
 
+import itertools
 import math
 import re
 
@@ -19,7 +20,7 @@ def load_splitter():
             raise ValueError("Missing trained sentence recognizer.")
         # Keep the trained senter first. The sentencizer fills unset boundaries.
         nlp.add_pipe("sentencizer")
-    except Exception:
+    except Exception:  # noqa: BLE001 - Hide local paths from spaCy loader errors.
         raise TranslationError(
             "Could not load the sentence splitter. Install spaCy and xx_sent_ud_sm 3.8.0 locally."
         ) from None
@@ -40,7 +41,7 @@ def _parts(text, nlp):
             # Only character offsets may outlive the zone, never Docs or Spans.
             with nlp.memory_zone():
                 starts = [sent.start_char for sent in nlp(line).sents]
-        except Exception:
+        except Exception:  # noqa: BLE001 - spaCy errors can include the source line.
             raise TranslationError("Could not split a line with xx_sent_ud_sm.") from None
         if not starts:
             raise TranslationError("xx_sent_ud_sm returned no sentences for a nonblank line.")
@@ -112,13 +113,12 @@ def translate_steps(text, route, models, nlp):
     parts = _parts(text, nlp)
     segments = [part.strip() for part in parts if part and not part.isspace()]
     scores = []
-    for pair in zip(route, route[1:]):
+    for pair in itertools.pairwise(route):
         try:
             segments, score = _step(models[pair], segments)
         except TranslationError:
             raise
-        except Exception:
-            # Native exceptions may contain the input or generated pieces.
+        except Exception:  # noqa: BLE001 - Native errors can expose text or tokens.
             raise TranslationError(
                 "Could not encode, translate, score or decode the segment."
             ) from None
@@ -128,4 +128,4 @@ def translate_steps(text, route, models, nlp):
     for i, part in enumerate(parts):
         if body := part.strip():
             parts[i] = part.replace(body, next(translated), 1)
-    return dict(text="".join(parts), score=min(scores), route=route, step_scores=scores)
+    return {"text": "".join(parts), "score": min(scores), "route": route, "step_scores": scores}

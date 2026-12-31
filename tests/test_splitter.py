@@ -117,7 +117,7 @@ class Splitting(ModelTest):
 
     def test_worker_missing_model_is_recoverable_without_fallback(self):
         model = self.load()
-        request = json.dumps(dict(op="translate", text="Hello.", source="en", target="de")).encode()
+        request = json.dumps({"op": "translate", "text": "Hello.", "source": "en", "target": "de"}).encode()
         with patch.object(self.spacy, "load", side_effect=OSError("private path")):
             reply, close = _reply(self.runtime, request)
         self.assertFalse(close)
@@ -132,9 +132,11 @@ class Splitting(ModelTest):
         model = self.load()
         broken = Splitter({})
         broken.pipe_names.clear()
-        with patch.object(self.spacy, "load", return_value=broken):
-            with self.assertRaisesRegex(TranslationError, "xx_sent_ud_sm"):
-                self.runtime.translate("One. Two.", "en", "de")
+        with (
+            patch.object(self.spacy, "load", return_value=broken),
+            self.assertRaisesRegex(TranslationError, "xx_sent_ud_sm"),
+        ):
+            self.runtime.translate("One. Two.", "en", "de")
         self.assertIsNone(self.runtime._nlp)
         self.boundaries["Two."] = ()
         with self.assertRaisesRegex(TranslationError, "xx_sent_ud_sm"):
@@ -143,9 +145,11 @@ class Splitting(ModelTest):
 
     def test_split_failure_exits_zone_and_recovers_before_inference(self):
         model = self.load()
-        with patch.object(Splitter, "__call__", side_effect=ValueError("private text")):
-            with self.assertRaises(TranslationError) as error:
-                self.runtime.translate("private text", "en", "de")
+        with (
+            patch.object(Splitter, "__call__", side_effect=ValueError("private text")),
+            self.assertRaises(TranslationError) as error,
+        ):
+            self.runtime.translate("private text", "en", "de")
         self.assertNotIn("private text", str(error.exception))
         self.assertFalse(self.runtime._nlp.in_zone)
         self.assertEqual(model.tokenizer.encoded, [])

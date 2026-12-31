@@ -74,11 +74,11 @@ def run(args):
     if not args.presegmented:
         packages.extend(["spacy", "preshed", "xx_sent_ud_sm"])
     versions = {name: version(name) for name in packages}
-    print(json.dumps(dict(
-        case=args.case, count=args.count, warmup=args.warmup, seed=args.seed, split=not args.presegmented,
-        python=platform.python_version(), platform=platform.system(), kernel=platform.release(),
-        arch=platform.machine(), cpus=sorted(cpus), versions=versions,
-    )), flush=True)
+    print(json.dumps({
+        "case": args.case, "count": args.count, "warmup": args.warmup, "seed": args.seed, "split": not args.presegmented,
+        "python": platform.python_version(), "platform": platform.system(), "kernel": platform.release(),
+        "arch": platform.machine(), "cpus": sorted(cpus), "versions": versions,
+    }), flush=True)
     counts = Counter(engines=0, tokenizers=0, translations=0, scores=0)
     live = weakref.WeakSet()
     instrument(counts, live)
@@ -129,7 +129,7 @@ def run(args):
     total = args.warmup + args.count
     engines = (total if cycles else 1) + int(bool(args.other))
     calls = total * (2 if cycles or pivot else 1) + int(cycles)
-    if live or counts != dict(engines=engines, tokenizers=engines, translations=calls, scores=calls):
+    if live or counts != {"engines": engines, "tokenizers": engines, "translations": calls, "scores": calls}:
         raise AssertionError("Unexpected construction, inference, scoring or release counts")
 
 

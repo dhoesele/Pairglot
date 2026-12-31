@@ -59,7 +59,7 @@ def deny_network():
         lib.seccomp_release(ctx)
 
     for name, program in probes.items():
-        probe = subprocess.run([sys.executable, "-I", "-B", "-c", program], timeout=10)
+        probe = subprocess.run([sys.executable, "-I", "-B", "-c", program], check=False, timeout=10)
         if probe.returncode != -signal.SIGSYS:
             raise AssertionError(f"Network filter control did not trigger for {name!r}")
     try:
@@ -119,10 +119,10 @@ def check(path, work):
         runtime.load(path)
         presegmented = runtime.translate(text, *pair)
 
-    request = dict(op="translate", source=pair[0], target=pair[1], text=text)
-    load = dict(op="load", path=path.name)
-    unload = dict(op="unload", source=pair[0], target=pair[1])
-    lines = [load, request, None, request, unload, load, request, dict(op="close")]
+    request = {"op": "translate", "source": pair[0], "target": pair[1], "text": text}
+    load = {"op": "load", "path": path.name}
+    unload = {"op": "unload", "source": pair[0], "target": pair[1]}
+    lines = [load, request, None, request, unload, load, request, {"op": "close"}]
     data = b"".join((json.dumps(item).encode() if item else b"\xff") + b"\n" for item in lines)
     command = [sys.executable, "-I", "-B", "-m", "pairglot", "worker", "--model-root", str(path.parent)]
     for flags, result in (([], expected), (["--presegmented"], presegmented)):

@@ -11,7 +11,7 @@ class Text(ModelTest):
         for text, src, dst in (("", "en", "de"), (" \t\n\r\n\u3000", "es", "de"), ("Olá!", "pt", "pt")):
             self.assertEqual(
                 self.runtime.translate(text, src, dst),
-                dict(text=text, score=None, step_scores=[], route=[src]),
+                {"text": text, "score": None, "step_scores": [], "route": [src]},
             )
         engine = self.load().engine
         self.runtime.translate("\n", "en", "de")
@@ -60,9 +60,11 @@ class Text(ModelTest):
                 self.runtime.translate("X", "es", "de")
             self.assertEqual(model.engine.translations, 1)
             self.assertEqual(first.engine.scores, 1)
-        with patch.object(model.tokenizer, "encode", return_value=[]):
-            with self.assertRaises(TranslationError):
-                self.runtime.translate("X", "en", "de")
+        with (
+            patch.object(model.tokenizer, "encode", return_value=[]),
+            self.assertRaises(TranslationError),
+        ):
+            self.runtime.translate("X", "en", "de")
 
     def test_configured_decoding_limit(self):
         model = self.load(max_decoding_length=2)
@@ -83,9 +85,11 @@ class Text(ModelTest):
                     self.runtime.translate(private, "en", "de")
                 self.assertNotIn(private, str(error.exception))
         for invalid in (b"bytes", None, "\udfff"):
-            with patch.object(model.tokenizer, "decode_pieces", return_value=invalid):
-                with self.assertRaises(TranslationError):
-                    self.runtime.translate(private, "en", "de")
+            with (
+                patch.object(model.tokenizer, "decode_pieces", return_value=invalid),
+                self.assertRaises(TranslationError),
+            ):
+                self.runtime.translate(private, "en", "de")
         self.assertEqual(self.runtime.translate("works", "en", "de")["text"], "works")
 
 
@@ -127,19 +131,22 @@ class Scores(ModelTest):
         self.assertEqual(result["text"], "Hi")
         self.assertEqual(model.tokenizer.decoded, [["Hi"]])
         self.assertEqual(model.engine.last_score, ([["Hi"]], [["<de>", "Hi"]], 1, 0))
-        self.assertEqual(model.engine.last_options, dict(
-            target_prefix=[["<de>"]], beam_size=4, length_penalty=0.2, num_hypotheses=1,
-            replace_unknowns=True, return_end_token=True, max_input_length=0, max_decoding_length=256,
-        ))
+        self.assertEqual(model.engine.last_options, {
+            "target_prefix": [["<de>"]], "beam_size": 4, "length_penalty": 0.2, "num_hypotheses": 1,
+            "replace_unknowns": True, "return_end_token": True, "max_input_length": 0, "max_decoding_length": 256,
+        })
 
     def test_malformed_hypotheses(self):
         pair = self.runtime.load(self.archive(target_prefix="<de>"))
         engine = self.runtime._models[pair].engine
         for tokens in ([], ["<de>", "A"], ["A", "</s>"], ["<de>", "A", "</s>", "</s>"]):
             result = SimpleNamespace(hypotheses=[tokens])
-            with self.subTest(tokens=tokens), patch.object(engine, "translate_batch", return_value=[result]):
-                with self.assertRaises(TranslationError):
-                    self.runtime.translate("A", *pair)
+            with (
+                self.subTest(tokens=tokens),
+                patch.object(engine, "translate_batch", return_value=[result]),
+                self.assertRaises(TranslationError),
+            ):
+                self.runtime.translate("A", *pair)
         self.assertEqual(engine.scores, 0)
 
     def test_bad_log_probabilities_counts_and_alignment(self):
@@ -147,12 +154,17 @@ class Scores(ModelTest):
         for probs in ([], [-1], [-1, -2, -3], [-1, math.nan], [math.inf, 0], [-math.inf, 0],
                       [0.01, -1.0], ["invalid", 0], [False, 0], [-1e308, -1e308]):
             scored = SimpleNamespace(tokens=["A", "</s>"], log_probs=probs)
-            with self.subTest(probs=probs), patch.object(model.engine, "score_batch", return_value=[scored]):
-                with self.assertRaises(TranslationError):
-                    self.runtime.translate("A", "en", "de")
+            with (
+                self.subTest(probs=probs),
+                patch.object(model.engine, "score_batch", return_value=[scored]),
+                self.assertRaises(TranslationError),
+            ):
+                self.runtime.translate("A", "en", "de")
         for tokens in (["B", "</s>"], ["A", "A"], ["A"], ["A", "</s>", "</s>"]):
             scored = SimpleNamespace(tokens=tokens, log_probs=[-1] * len(tokens))
-            with patch.object(model.engine, "score_batch", return_value=[scored]):
-                with self.assertRaisesRegex(TranslationError, "Scored tokens"):
-                    self.runtime.translate("A", "en", "de")
+            with (
+                patch.object(model.engine, "score_batch", return_value=[scored]),
+                self.assertRaisesRegex(TranslationError, "Scored tokens"),
+            ):
+                self.runtime.translate("A", "en", "de")
         self.assertTrue(self.runtime.is_loaded("en", "de"))
