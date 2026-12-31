@@ -1,5 +1,6 @@
 """Validate one trusted local archive and own its native resources."""
 
+import os
 import re
 import shutil
 import stat
@@ -175,6 +176,17 @@ class Model:
     eos: str
     max_input_length: int
     max_decoding_length: int
+    archive_stat: os.stat_result | None = None
+
+    def is_alias(self, info):
+        # Check both the file we loaded and the path as it exists now. The
+        # original name can be retargeted or its inode reused after deletion.
+        if self.archive_stat is None or not os.path.samestat(info, self.archive_stat):
+            return False
+        try:
+            return os.path.samestat(info, self.path.stat())
+        except OSError:
+            return False
 
     def release(self):
         _release(self.engine)
@@ -182,15 +194,20 @@ class Model:
 
 
 def load_model(path, threads, loaded, max_input_length, max_decoding_length):
-    if not stat.S_ISREG(path.stat().st_mode):
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode):
         raise InvalidPackage("Expected a regular local file.")
+    for pair, model in loaded.items():
+        if model.is_alias(info):
+            return pair, model
+
     engine = None
     try:
         # A file-backed loader avoids retaining a second serialized copy of the weights.
         with TemporaryDirectory(prefix="pairglot-") as directory:
             try:
                 with path.open("rb") as stream:
-                    check_archive(stream, _MAX_ARCHIVE, _MAX_ENTRIES)
+                    archive_stat = check_archive(stream, _MAX_ARCHIVE, _MAX_ENTRIES)
                     with ZipFile(stream) as archive:
                         pair, tokenizer, prefix, eos = _prepare(archive, Path(directory), loaded)
             except (BadZipFile, EOFError, zlib.error, UnicodeError, NotImplementedError):
@@ -206,7 +223,9 @@ def load_model(path, threads, loaded, max_input_length, max_decoding_length):
                 raise InvalidPackage("Could not load the CTranslate2 model.") from None
             if not engine.model_is_loaded:
                 raise InvalidPackage("CTranslate2 did not load the model.")
-        model = Model(path, engine, tokenizer, prefix, eos, max_input_length, max_decoding_length)
+        model = Model(
+            path, engine, tokenizer, prefix, eos, max_input_length, max_decoding_length, archive_stat
+        )
         return pair, model
     except BaseException:
         if engine is not None:

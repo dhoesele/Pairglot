@@ -39,7 +39,7 @@ Independent runtimes own separate copies of their models.
 | Operation | Behavior |
 | --- | --- |
 | `Runtime(threads=1, via_english=True, split=True)` | Starts empty. Only `load` creates a resident translation direction. |
-| `load(path, max_input_length=1024, max_decoding_length=256)` | Eagerly loads one direction. Repeating the same absolute path returns the existing pair, even if the file changed. Unload first to change the file or limits. A different path for a resident pair raises `ModelConflict`. |
+| `load(path, max_input_length=1024, max_decoding_length=256)` | Eagerly loads one direction. Repeating the original absolute path returns the existing pair, even if the file changed. Aliases that still refer to the same file also reuse it. Unload first to change the file or limits. A different file for a resident pair raises `ModelConflict`. |
 | `is_loaded(source, target)`, `loaded_pairs()` | Inspect direct residents. The snapshot is a tuple of pairs in load order. |
 | `translate(text, source, target)` | Returns a plain dictionary described by the `Translation` type. A missing route raises `RouteUnavailable`. |
 | `unload(source, target)` | Waits for any current request. Returns `True` on release or `False` if absent. A busy engine that stays loaded raises `TimeoutError` and remains available for another unload attempt. |

@@ -83,6 +83,35 @@ class Lifecycle(ModelTest):
         self.assertFalse(r.is_loaded(*pair))
         self.assertEqual(r.load(other), pair)
 
+    def test_existing_file_aliases_reuse_the_resident(self):
+        path = self.archive()
+        pair = self.runtime.load(path)
+        subdir = self.root / "subdir"
+        subdir.mkdir()
+        hard = self.root / "hard"
+        hard.hardlink_to(path)
+        with patch("pairglot._model.ZipFile", side_effect=AssertionError):
+            for alias in (hard, subdir / ".." / path.name):
+                self.assertEqual(self.runtime.load(alias), pair)
+        path.unlink()
+        self.assertEqual(self.runtime.load(path), pair)
+        self.assertEqual(self.runtime.load(self.archive("es", "en")), ("es", "en"))
+
+    def test_symlink_reuses_the_resident(self):
+        path = self.archive()
+        link = self.root / "link"
+        try:
+            link.symlink_to(path)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        pair = self.runtime.load(link)
+        self.assertEqual(self.runtime.load(path), pair)
+        other = self.archive("es", "en")
+        link.unlink()
+        link.symlink_to(other)
+        self.assertEqual(self.runtime.load(link), pair)
+        self.assertEqual(self.runtime.load(other), ("es", "en"))
+
     def test_close_on_exception_and_closed_state(self):
         r = self.runtime
         with self.assertRaisesRegex(RuntimeError, "caller"):

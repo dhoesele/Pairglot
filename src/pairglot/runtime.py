@@ -63,6 +63,7 @@ class Runtime:
             bounded_int(max_input_length, "max_input_length", MAX_INPUT_LENGTH)
             bounded_int(max_decoding_length, "max_decoding_length", MAX_DECODING_LENGTH)
             path = Path(path).absolute()
+            # Repeating the original path works even after the archive is removed.
             for pair, model in self._models.items():
                 if model.path == path:
                     return pair

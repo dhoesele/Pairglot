@@ -47,7 +47,7 @@ def _directory(stream, file_size):
 
 
 def check_archive(stream, max_size, max_entries):
-    """Check the open file and return its file information."""
+    """Check the open file and return its identity for subsequent alias checks."""
     info = os.fstat(stream.fileno())
     if not stat.S_ISREG(info.st_mode) or info.st_size > max_size:
         raise InvalidPackage("Expected a regular file within the archive size limit.")
