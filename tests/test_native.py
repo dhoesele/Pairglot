@@ -7,6 +7,7 @@ import os
 import shutil
 import unittest
 import weakref
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -179,6 +180,9 @@ class Native(unittest.TestCase):
             )
             self.assertAlmostEqual(result["score"], expected, delta=1e-6)
 
+
+@unittest.skipUnless(find_spec("sentencepiece"), "Install SentencePiece")
+class SentencePiece(unittest.TestCase):
     def test_sentencepiece_decodes_bytes_and_literal_underscores(self):
         import sentencepiece
 
@@ -210,3 +214,8 @@ class Native(unittest.TestCase):
             (directory / "model.bin").write_bytes(files["model/model.bin"])
             model = Model(directory, Engine(work), tokenizer, [], "</s>", 1024, 256)
             self.assertEqual(_step(model, [text])[0], [text])
+            pieces = ["▁Segítség", "▁kell", "."]
+            self.assertEqual(tokenizer.decode_pieces(pieces), "▁Segítség▁kell.")
+            model.engine.generate = lambda _: pieces
+            self.assertEqual(_step(model, ["abc"])[0], ["Segítség kell."])
+            self.assertEqual(model.engine.last_score[1], [pieces])

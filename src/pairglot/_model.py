@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
+from ._bpe import BPETokenizer
 from ._validation import language_code, read_json
 from ._zip import check_archive
 from .errors import InvalidPackage, ModelConflict, UnsupportedPackage
@@ -108,10 +109,6 @@ def _metadata(archive, files, loaded):
         raise ModelConflict(
             "Unload the existing direction before loading another archive."
         )
-    if "sentencepiece.model" not in files and "bpe.model" in files:
-        raise UnsupportedPackage(
-            "Legacy BPE is unsupported. Supply a SentencePiece package."
-        )
     prefix = meta.get("target_prefix", "")
     if not isinstance(prefix, str) or re.search(r"\s", prefix):
         raise InvalidPackage("Expected a single target prefix token.")
@@ -147,21 +144,29 @@ def _configuration(archive, files, directory, prefix):
     return eos
 
 
+def _tokenizer(archive, files, pair):
+    if "sentencepiece.model" in files:
+        data = _read(archive, _required(files, "sentencepiece.model", 64 * _MIB))
+        import sentencepiece
+
+        try:
+            return sentencepiece.SentencePieceProcessor(model_proto=data)
+        except (RuntimeError, ValueError):
+            raise InvalidPackage(
+                "Could not load the SentencePiece tokenizer."
+            ) from None
+    if "bpe.model" in files:
+        data = _read(archive, _required(files, "bpe.model", 64 * _MIB))
+        return BPETokenizer(data, *pair)
+    raise InvalidPackage("Expected sentencepiece.model or bpe.model.")
+
+
 def _prepare(archive, directory, loaded):
     files = _members(archive)
     pair, prefix = _metadata(archive, files, loaded)
-    tokenizer_file = _required(files, "sentencepiece.model", 64 * _MIB)
     weights = _required(files, "model/model.bin", 4096 * _MIB)
     eos = _configuration(archive, files, directory, prefix)
-
-    import sentencepiece
-
-    try:
-        tokenizer = sentencepiece.SentencePieceProcessor(
-            model_proto=_read(archive, tokenizer_file)
-        )
-    except (RuntimeError, ValueError):
-        raise InvalidPackage("Could not load the SentencePiece tokenizer.") from None
+    tokenizer = _tokenizer(archive, files, pair)
     with (
         archive.open(weights) as source,
         (directory / "model.bin").open("xb") as target,
@@ -195,6 +200,13 @@ class Model:
     max_input_length: int
     max_decoding_length: int
     archive_stat: os.stat_result | None = None
+
+    def decode(self, pieces: list[str]) -> str:
+        text = self.tokenizer.decode_pieces(pieces)
+        if isinstance(self.tokenizer, BPETokenizer):
+            return text
+        # Some SentencePiece models leave literal word boundaries after decoding.
+        return text.replace("▁", " ")
 
     def is_alias(self, info):
         # Check both the file we loaded and the path as it exists now. The

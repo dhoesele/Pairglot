@@ -5,9 +5,11 @@ local `.argosmodel` once, reuse its engine and tokenizer for as many requests as
 you like, then call `unload` when you want to free it. Each translation includes
 a numeric model score. You decide what to do with it.
 
-Pairglot reads Pairtrain exports directly. It runs independently of Argos
-Translate and the training tools. There is no model index, automatic download,
-network translation, telemetry, request cache or automatic eviction.
+Pairglot reads Pairtrain exports and existing SentencePiece or BPE 0.2
+archives directly. Install the optional [`bpe` extra](#install-offline) for
+BPE models. Pairglot runs independently of Argos Translate and the training
+tools. There is no model index, automatic download, network translation,
+telemetry, request cache or automatic eviction.
 
 For default sentence splitting, [install the multilingual spaCy model
 offline](#install-the-sentence-model-separately) alongside Pairglot. For
@@ -81,7 +83,9 @@ An illustrative two-step result, with scores rounded for display, looks like thi
   and `step_scores` is empty.
 - By default, Pairglot runs spaCy on each nonblank line before trimming it.
   Every language uses `xx_sent_ud_sm` with the parser excluded and the trained
-  `senter` before `sentencizer`. The first request that needs inference and
+  `senter` before `sentencizer`. Pairglot ignores sentence starts on either side
+  of a hyphen joining letters or digits, keeping names such as
+  `Karl-Renner-Straße` together. The first request that needs inference and
   has a valid route loads one pipeline. All directions share it under the
   runtime lock. Unloading the last direction or closing the runtime releases it.
   If the local pipeline is missing, `translate` raises a recoverable
@@ -89,9 +93,12 @@ An illustrative two-step result, with scores rounded for display, looks like thi
   or substitutes a different splitter.
 - Use `split=False` for one segment per nonblank line without importing spaCy.
   Both modes preserve line endings (including CRLF and Unicode separators),
-  blank lines, margins and whitespace between segments. SentencePiece may
-  normalize whitespace inside a segment. A pivot splits the original text
-  once and keeps those boundaries for both steps.
+  blank lines, margins and whitespace between segments. Tokenizers may
+  normalize whitespace inside a segment. Each step turns residual SentencePiece
+  word boundaries (`▁`) into spaces after decoding and preserves ordinary
+  underscores. BPE joins pieces marked with `@@` before detokenization.
+  A pivot passes decoded text to the next model and keeps the original
+  sentence boundaries for both steps.
 
 ### Choosing segment lengths
 
@@ -101,7 +108,7 @@ Quality can drop on much longer sentences. If training capped sentences at
 at natural breaks.
 
 Check the training units. Pairglot's `max_input_length` counts SentencePiece
-tokens, so there is no fixed conversion from characters. For example,
+or BPE tokens, so there is no fixed conversion from characters. For example,
 Pairtrain's `max_length=256` includes two special tokens, leaving up to 254
 source pieces. Use `mt.load(archive, max_input_length=254)` to match that limit.
 
@@ -122,11 +129,15 @@ the selected pieces. Pairglot checks token alignment, skips the forced prefix
 and counts one end token per segment. The step score is
 `exp(sum(log_probs) / token_count)` across **all** its segments. A longer
 segment therefore contributes in proportion to its number of scored tokens.
+Scoring uses the original pieces, including any continuation markers.
+Repeating a segment with the same token probabilities leaves the score
+unchanged.
 
 The direct score is the step score. For an English pivot the overall score is
 the smaller of the two, with both returned in route order. Values range from
-0 to 1. A high value can accompany a wrong translation, and scores can have
-different distributions across models. Pairglot returns even very low scores
+0 to 1. They measure how confidently the model predicted the selected tokens.
+They do not estimate the probability that a translation is correct. Scores can
+have different distributions across models. Pairglot returns even very low scores
 without thresholds, flags, retries or quality decisions.
 
 ## Persistent command
@@ -215,6 +226,11 @@ python -m pip download --only-binary=:all: --dest wheelhouse dist/pairglot-0.1.0
 (cd wheelhouse && sha256sum -- *.whl > SHA256SUMS)
 ```
 
+For BPE archives, use `'dist/pairglot-0.1.0-py3-none-any.whl[bpe]'` as the
+wheel argument to `pip download` above. This also collects Sacremoses and its
+dependencies before hashing. Only a BPE load imports Sacremoses. If it is
+missing, `load` raises `UnsupportedPackage` and existing directions stay usable.
+
 Copy only the listed wheels and your own model archives to the disconnected
 machine. Obtain `wheelhouse/SHA256SUMS` through a trusted channel. Repacked
 wheels need hashes for the exact local copies. In a fresh virtual environment,
@@ -274,9 +290,15 @@ Metadata gives distinct `from_code` and `to_code` values, an optional
 `type` of `translate` and an optional single-token `target_prefix`.
 Codes are case-insensitive in archives and requests. Returned pairs and
 routes use lowercase, so `EN` becomes `en` and `pt-BR` becomes `pt-br`.
-Hyphens and underscores remain distinct. Legacy BPE-only
-packages and bundled NLP pipelines are unsupported. Metadata links and
-unrelated files are ignored.
+Hyphens and underscores remain distinct. Bundled NLP pipelines, metadata
+links and unrelated files are ignored.
+
+`bpe.model` can replace `sentencepiece.model`. If both are present,
+SentencePiece takes precedence. The BPE file is UTF-8 with a `#version: 0.2`
+header followed by pairs of symbols, one merge per line in rank order.
+Sacremoses normalizes punctuation and tokenizes in the source language,
+then detokenizes in the target language. Each resident BPE model holds its
+own merge table and keeps no cache of input words.
 
 Use a single-disk ZIP or ZIP64 archive with standard fixed-size end records.
 Before opening the ZIP, Pairglot checks the file size (5 GiB plus 64 MiB of

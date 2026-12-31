@@ -115,6 +115,32 @@ class Splitting(ModelTest):
         self.assertEqual(nlp.zones, 2)
         self.assertFalse(nlp.in_zone)
 
+    def test_skip_only_boundaries_inside_hyphenated_words(self):
+        model = self.load()
+        for word in ("Karl-Renner-Straße", "Åsa‐Lind", "Cafe\u0301‑Rue", "Київ-12"):
+            line = f"  {word}?  - Ja. "
+            starts = [0]
+            for i, char in enumerate(word, start=2):
+                if char in "-‐‑":
+                    starts.extend((i, i + 1))
+            starts.append(line.index("- Ja."))
+            self.boundaries[line] = starts
+            with self.subTest(word=word):
+                result = self.runtime.translate(line, "en", "de")
+                self.assertEqual(result["text"], line)
+                self.assertEqual(model.tokenizer.encoded[-2:], [word + "?", "- Ja."])
+        for left, right in (
+            ("First. ", "-Next"),
+            ("First-", " Next"),
+            ("First.", "-Next"),
+            ("First", "—Next"),
+            ("First", "–Next"),
+            ("First", "--Next"),
+        ):
+            line = left + right
+            self.boundaries[line] = (0, len(left))
+            self.assertEqual(_parts(line, self.runtime._nlp), [left, right])
+
     def test_presegmented_needs_no_spacy(self):
         with patch.dict(sys.modules, spacy=None), Runtime(split=False) as r:
             pair = r.load(self.archive())
@@ -181,6 +207,8 @@ class Multilingual(unittest.TestCase):
     def test_trained_boundaries(self):
         self.assertEqual(self.nlp.pipe_names, ["senter", "sentencizer"])
         for pieces in (
+            ["Meinen Sie die Dr. Karl-Renner-Straße?"],
+            ["Meinen Sie die Dr. Karl-Renner-Straße? ", "Wo genau?"],
             ["Ich wohne z. B. in Wien. ", "Wo wohnst du?"],
             ["¿Dónde está el tren? ", "¡Aquí está!"],
             ["Привет, мир! ", "Как дела?"],

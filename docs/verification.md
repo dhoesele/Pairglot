@@ -25,6 +25,10 @@ PYTHONPATH=src python -B -m unittest discover -s tests -t . -v
 The standard-library stand-ins supply explicit sentence offsets. With spaCy
 and `xx_sent_ud_sm` installed, `tests/test_splitter.py` also exercises real
 multilingual boundaries and checks for retained lexemes and strings.
+With the optional `bpe` extra installed, `tests/test_bpe.py` also checks
+Sacremoses punctuation, escaping and reconstruction in four directions.
+The SentencePiece byte fallback and residual boundary test trains a tiny
+character tokenizer in memory and needs no translation archive.
 
 For distribution and native checks, use Python 3.13 or later. Prepare the
 dependency wheels and the separately verified `splitter/xx_sent_ud_sm`
@@ -79,10 +83,41 @@ unload and reload. The check fails if the empty home or cache gains any files.
 An environment that kills the process on every `socket` syscall will also
 kill this import probe before the worker can translate.
 
+## BPE and sentence boundaries
+
+The loader checks both tokenizer formats. Tests cover overlapping pairs,
+duplicate ranks, word-final merges, Unicode, missing dependencies, invalid
+rules, scoring before detokenization, mixed-tokenizer routes and release.
+The real splitter test keeps `Meinen Sie die Dr. Karl-Renner-Straße?`
+together and still splits before a following `Wo genau?`.
+
+To check a local German → French BPE archive with the installed wheel and
+the `bpe` extra, set `PAIRGLOT_DE_FR` to its path and run the offline check.
+
+```sh
+python -I -B tools/check_offline.py "$PAIRGLOT_DE_FR"
+```
+
+In a separate comparison against the local Argos tokenizer at `5d65831`,
+three generated sets of version 0.2 rules and 512 synthetic inputs per
+direction gave 6,144 matching token lists and reconstructions across
+German → French, German → Dutch, Swedish → English and English → Swedish.
+The comparison ran outside Pairglot. The migration archives and their
+application-specific test set were unavailable.
+
+On CPython 3.13.5 and 3.14.6 the installed wheel passed the offline library
+and worker checks with a temporary BPE fixture built from tiny CTranslate2
+test weights and synthetic vocabularies. On CPython 3.13.14, 10,000 distinct
+presegmented requests with that fixture used 81,488 KiB RSS at warmup and
+at the last sample. A separate 250-cycle run with spaCy kept a SentencePiece
+direction usable while loading and unloading the BPE direction. Both runs
+ended with zero live engine and tokenizer references.
+
 ## Splitter verification
 
 The wheel, source distribution and `pyproject.toml` agree on Python
-`>=3.13` and all four dependency ranges. On x86-64 Linux, the installed
+`>=3.13`, the four core dependency ranges and the optional `bpe` extra.
+On x86-64 Linux, the installed
 wheel and offline worker passed with CPython 3.13.14, 3.14.6 and 3.15.0.
 Python 3.13 checks covered spaCy 3.8.14 and 3.8.21 with preshed 3.0.16.
 Before installing `xx_sent_ud_sm`, the default worker returned a recoverable
@@ -298,5 +333,5 @@ guarantee an immediate RSS drop or rule out growth with other workloads.
 Pairglot declares CTranslate2, SentencePiece, spaCy and preshed. The memory
 runs used CTranslate2 4.9.5, SentencePiece 0.2.3, spaCy 3.8.21, preshed
 3.0.16 and NumPy 2.6.0. The separate `xx_sent_ud_sm` 3.8.0 model wheel is
-needed for default splitting. No Argos Translate, Sacremoses or pySBD
-installation is required.
+needed for default splitting. Only BPE archives need Sacremoses, tested at
+0.1.1. Pairglot needs neither Argos Translate nor pySBD.

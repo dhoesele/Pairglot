@@ -10,7 +10,7 @@ import resource
 import time
 import weakref
 from collections import Counter
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from pairglot import Runtime, pin_cores
@@ -19,7 +19,8 @@ from pairglot import Runtime, pin_cores
 def instrument(counts, live):
     """Count real native calls without a mock history or strong model references."""
     import ctranslate2
-    import sentencepiece
+
+    from pairglot import _model
 
     def observe(module, name, key, *, constructor=False):
         original = getattr(module, name)
@@ -36,7 +37,7 @@ def instrument(counts, live):
     observe(ctranslate2.Translator, "translate_batch", "translations")
     observe(ctranslate2.Translator, "score_batch", "scores")
     observe(ctranslate2, "Translator", "engines", constructor=True)
-    observe(sentencepiece, "SentencePieceProcessor", "tokenizers", constructor=True)
+    observe(_model, "_tokenizer", "tokenizers", constructor=True)
 
 
 def sample(stage, n, start, counts, live, runtime):
@@ -91,6 +92,10 @@ def run(args):
     if not args.presegmented:
         packages.extend(["spacy", "preshed", "xx_sent_ud_sm"])
     versions = {name: version(name) for name in packages}
+    try:
+        versions["sacremoses"] = version("sacremoses")
+    except PackageNotFoundError:
+        pass
     print(
         json.dumps(
             {

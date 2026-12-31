@@ -76,7 +76,7 @@ env = dict(os.environ)
 mask = os.sched_getaffinity(0) if hasattr(os, 'sched_getaffinity') else None
 import pairglot
 with pairglot.Runtime(threads=2):
-    assert not {'numpy', 'ctranslate2', 'sentencepiece', 'spacy', 'xx_sent_ud_sm'}.intersection(sys.modules)
+    assert not {'numpy', 'ctranslate2', 'sentencepiece', 'sacremoses', 'spacy', 'xx_sent_ud_sm'}.intersection(sys.modules)
 assert env == dict(os.environ)
 if mask:
     assert mask == os.sched_getaffinity(0)

@@ -59,11 +59,13 @@ class Packages(ModelTest):
                     self.runtime.load(write_package(self.root / "vocab", files))
         self.assertEqual(self.runtime.loaded_pairs(), ())
 
-    def test_legacy_and_unsupported_types(self):
+    def test_unsupported_bpe_versions_and_package_types(self):
         files = members()
-        files["bpe.model"] = files.pop("sentencepiece.model")
-        with self.assertRaisesRegex(UnsupportedPackage, "BPE"):
-            self.runtime.load(write_package(self.root / "legacy", files))
+        del files["sentencepiece.model"]
+        for header in ("", "#version: 0.1\n", "#version: 0.3\n"):
+            files["bpe.model"] = header + "a b\n"
+            with self.assertRaisesRegex(UnsupportedPackage, "BPE"):
+                self.runtime.load(write_package(self.root / "legacy", files))
         with self.assertRaises(UnsupportedPackage):
             self.runtime.load(self.archive(type="something-else"))
 

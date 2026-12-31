@@ -3,11 +3,13 @@
 import itertools
 import math
 import re
+import unicodedata
 
 from ._validation import valid_text
 from .errors import TranslationError
 
 _LINES = re.compile(r"(\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029])")
+_HYPHENS = "-\u2010\u2011"  # hyphen-minus, hyphen, non-breaking hyphen
 
 
 def load_splitter():
@@ -25,6 +27,18 @@ def load_splitter():
             "Could not load the sentence splitter. Install spaCy and xx_sent_ud_sm 3.8.0 locally."
         ) from None
     return nlp
+
+
+def _inside_hyphenated_word(line, boundary):
+    # The trained splitter can start a sentence on either side of the hyphen.
+    for i in (boundary - 1, boundary):
+        if 0 < i < len(line) - 1 and line[i] in _HYPHENS and line[i + 1].isalnum():
+            left = i - 1
+            # A decomposed accent may separate a letter from its hyphen.
+            while left >= 0 and unicodedata.category(line[left]).startswith("M"):
+                left -= 1
+            return left >= 0 and line[left].isalnum()
+    return False
 
 
 def _parts(text, nlp):
@@ -53,6 +67,8 @@ def _parts(text, nlp):
         # Slice up to the next start so even whitespace omitted by spaCy survives.
         start = 0
         for end in starts[1:]:
+            if _inside_hyphenated_word(line, end):
+                continue
             parts.append(line[start:end])
             start = end
         parts.append(line[start:])
@@ -90,7 +106,7 @@ def _segment(model, source):
         type(p) in (float, int) and math.isfinite(p) and p <= 0 for p in log_probs
     ):
         raise TranslationError("Invalid token log probabilities.")
-    text = model.tokenizer.decode_pieces(expected[:-1])
+    text = model.decode(expected[:-1])
     if not valid_text(text) or not text.strip():
         raise TranslationError("The decoder returned an invalid or empty segment.")
     return text.strip(), math.fsum(log_probs), len(log_probs)

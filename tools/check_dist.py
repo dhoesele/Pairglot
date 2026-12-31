@@ -11,7 +11,15 @@ from zipfile import ZipFile
 def check(dist):
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    dependencies = sorted(project["dependencies"])
+    extras = project["optional-dependencies"]
+    dependencies = sorted(
+        project["dependencies"]
+        + [
+            f"{requirement} ; extra == '{name}'"
+            for name, requirements in extras.items()
+            for requirement in requirements
+        ]
+    )
 
     def check_metadata(contents):
         fields = BytesParser().parsebytes(contents, headersonly=True)
@@ -20,6 +28,7 @@ def check(dist):
         ]
         requirements = fields.get_all("Requires-Dist", [])
         assert sorted(requirements) == dependencies, requirements
+        assert sorted(fields.get_all("Provides-Extra", [])) == sorted(extras)
 
     stem = f"pairglot-{project['version']}"
     info = f"{stem}.dist-info"

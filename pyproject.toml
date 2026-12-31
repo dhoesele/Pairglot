@@ -18,6 +18,9 @@ dependencies = [
     "preshed>=3.0.16,<3.1",
 ]
 
+[project.optional-dependencies]
+bpe = ["sacremoses>=0.1.1,<0.2"]
+
 [project.scripts]
 pairglot = "pairglot.__main__:main"
 

@@ -46,6 +46,33 @@ class Text(ModelTest):
             ],
         )
 
+    def test_sentencepiece_boundaries_are_cleaned_after_decoding_each_step(self):
+        first = self.load("de", "en")
+        second = self.load("en", "hu")
+        first.engine.generate = lambda _: ["▁I", "▁need", "▁help_now", "."]
+        second.engine.generate = lambda _: ["▁Segítség", "▁kell", "."]
+        text = " \tIch brauche Hilfe.  \r\n"
+        result = self.runtime.translate(text, "de", "hu")
+        self.assertEqual(second.tokenizer.encoded, ["I need help_now."])
+        self.assertEqual(result["text"], " \tSegítség kell.  \r\n")
+        self.assertEqual(
+            first.engine.last_score[1], [["▁I", "▁need", "▁help_now", "."]]
+        )
+        self.assertEqual(second.engine.last_score[1], [["▁Segítség", "▁kell", "."]])
+        self.assertEqual(second.tokenizer.decoded, second.engine.last_score[1])
+        self.assertEqual(result["step_scores"], [math.exp(-1)] * 2)
+
+    def test_residual_boundaries_preserve_internal_spacing_and_validate_empty(self):
+        model = self.load("de", "hu")
+        with patch.object(
+            model.tokenizer, "decode_pieces", side_effect=["▁A_▁▁B\tC▁", "▁▁"]
+        ):
+            self.assertEqual(
+                self.runtime.translate("X", "de", "hu")["text"], "A_  B\tC"
+            )
+            with self.assertRaisesRegex(TranslationError, "empty segment"):
+                self.runtime.translate("X", "de", "hu")
+
     def test_presegmented(self):
         with Runtime(split=False) as r:
             pair = r.load(self.archive())
