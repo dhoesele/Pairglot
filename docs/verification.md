@@ -14,7 +14,8 @@ Run from the source root. The model-free tests use only the standard library.
 They include deterministic busy-engine, timeout, concurrency, error recovery,
 archive validation, segmentation and scoring cases. The archive checks
 include ZIP64 with a maximum-length comment and oversized or inconsistent
-directories rejected before `ZipFile` runs.
+directories rejected before `ZipFile` runs. Worker tests cover bounded
+line reads, recovery after an oversized request and model root restrictions.
 
 ```sh
 unset PAIRGLOT_EN_DE PAIRGLOT_ES_EN PAIRGLOT_DE_EN
@@ -96,8 +97,8 @@ the translated segments matched direct calls with the same boundaries.
 ## Earlier runtime checks before spaCy
 
 With all three fixtures, Linux sysfs topology, two allowed physical cores and
-a pair of allowed sibling threads, **55 tests passed with no skips**. Without
-fixtures, 45 tests ran and ten native or placement tests were skipped.
+a pair of allowed sibling threads, **67 tests passed with no skips**. Without
+fixtures, 57 tests passed and ten native or placement tests were skipped.
 The model-free suite also passed on CPython 3.15.0. Native checks used
 CPython 3.14.6 on x86-64 Linux, kernel 7.2.11-300.fc45.x86_64.
 

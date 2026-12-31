@@ -133,6 +133,49 @@ class Protocol(ModelTest):
         for reply in replies[1::2]:
             self.assertEqual(reply, {"ok": True, "result": [["en", "de"]]})
 
+    def test_model_root_allows_only_existing_paths_beneath_it(self):
+        root = (self.root / "models").resolve()
+        root.mkdir()
+        inside = self.archive().rename(root / "model")
+        outside = self.archive("es", "en").rename(self.root / "models-other")
+
+        def load(path):
+            return _reply(self.runtime, json.dumps(dict(op="load", path=str(path))).encode(), root)[0]
+
+        with patch.object(self.runtime, "load", side_effect=AssertionError):
+            denied = load(outside)
+            self.assertEqual(denied["error"]["code"], "InvalidRequest")
+            for path in (outside.parent, outside.with_name("missing"), "../models-other", "absent"):
+                self.assertEqual(load(path), denied)
+            self.assertNotIn(str(self.root), json.dumps(denied))
+        self.assertEqual(load(inside.name), {"ok": True, "result": ("en", "de")})
+        self.assertEqual(load(inside), load(inside.name))
+
+    def test_model_root_resolves_symlinks_before_loading(self):
+        root = (self.root / "models").resolve()
+        root.mkdir()
+        outside = self.archive("es", "en")
+        inside = self.archive().rename(root / "real")
+        try:
+            (root / "alias").symlink_to(inside)
+            (root / "escape").symlink_to(outside)
+            (root / "broken").symlink_to(outside.with_name("missing"))
+            (root / "loop").symlink_to(root / "loop")
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        lines = b"".join(
+            json.dumps(dict(op="load", path=name)).encode() + b"\n"
+            for name in ("escape", "broken", "loop", "alias")
+        )
+        output = io.BytesIO()
+        _serve(self.runtime, io.BytesIO(lines), output, root)
+        escape, broken, loop, success = map(json.loads, output.getvalue().splitlines())
+        self.assertEqual(escape["error"]["code"], "InvalidRequest")
+        self.assertEqual(escape, broken)
+        self.assertEqual(loop, broken)
+        self.assertEqual(success, {"ok": True, "result": ["en", "de"]})
+        self.assertEqual(self.runtime.loaded_pairs(), (("en", "de"),))
+
     def test_json_lines_recovery_unicode_explicit_close(self):
         path = self.archive()
         request = dict(op="translate", source="en", target="de", text="Héllo.\r\n你好！")
@@ -180,6 +223,7 @@ class Protocol(ModelTest):
             b'{"op":"load","path":"SECRET","max_decoding_length":NaN}',
             b'{"op":"load","path":"SECRET","max_decoding_length":10001}',
             b'{"op":"load","path":"SECRET","max_input_length":100001}',
+            br'{"op":"load","path":"\udfff"}',
             b'{"op":"translate","text":"SECRET"}',
             br'{"op":"translate","text":"\udfff","source":"en","target":"en"}',
         ):
@@ -219,6 +263,7 @@ class Protocol(ModelTest):
         for options in (
             ["--threads", "0"], ["--cores", "-2"], ["--threads", "1", "--cores", "1"],
             ["--threads", "257"], ["--cores", "257"],
+            ["--model-root", str(self.root / "missing")], ["--model-root", str(self.archive())],
         ):
             result = subprocess.run(command + options, input=b"", capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 2)
@@ -232,3 +277,14 @@ class Protocol(ModelTest):
         error, success = map(json.loads, result.stdout.splitlines())
         self.assertFalse(error["ok"])
         self.assertEqual(success, {"ok": True, "result": []})
+
+    def test_cli_model_root_is_used_for_loads(self):
+        (self.root / "bad").write_bytes(b"not a zip")
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "pairglot", "worker", "--model-root", str(self.root)],
+            input=b'{"op":"load","path":"../bad"}\n{"op":"load","path":"bad"}\n',
+            capture_output=True, check=True, timeout=15,
+        )
+        self.assertEqual(result.stderr, b"")
+        replies = list(map(json.loads, result.stdout.splitlines()))
+        self.assertEqual([r["error"]["code"] for r in replies], ["InvalidRequest", "InvalidPackage"])

@@ -115,11 +115,11 @@ def check(path, work):
         presegmented = runtime.translate(text, *pair)
 
     request = dict(op="translate", source=pair[0], target=pair[1], text=text)
-    load = dict(op="load", path=str(path))
+    load = dict(op="load", path=path.name)
     unload = dict(op="unload", source=pair[0], target=pair[1])
     lines = [load, request, None, request, unload, load, request, dict(op="close")]
     data = b"".join((json.dumps(item).encode() if item else b"\xff") + b"\n" for item in lines)
-    command = [sys.executable, "-I", "-B", "-m", "pairglot", "worker"]
+    command = [sys.executable, "-I", "-B", "-m", "pairglot", "worker", "--model-root", str(path.parent)]
     for flags, result in (([], expected), (["--presegmented"], presegmented)):
         child = subprocess.run(
             command + flags, input=data, capture_output=True, check=True, timeout=60, cwd=work,

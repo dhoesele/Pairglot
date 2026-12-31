@@ -166,6 +166,14 @@ and `InternalError`. Startup and shutdown diagnostics go to stderr.
 The worker uses the same multilingual splitter by default. Use `--direct-only`
 to disable pivoting and `--presegmented` to skip spaCy and translate by line.
 
+By default the worker trusts its parent to choose any local model path. To
+restrict loads, run `pairglot worker --model-root /srv/models` and send a path
+such as `en-de.argosmodel` relative to that directory. Absolute paths under
+the resolved root also work. The worker rejects `..` components, missing
+paths and symlinks that lead outside the root with `InvalidRequest`. The
+directory must exist at startup. Keep it read-only to untrusted users so
+they cannot replace a file or directory between validation and opening.
+
 ## CPU budget and placement
 
 - `threads=N` or `--threads N` configures one CTranslate2 worker per model
@@ -268,6 +276,13 @@ Pairglot streams weights into a private temporary directory with only the
 named CTranslate2 files. Allow space for them in the system temporary
 directory. The ZIP is closed and the directory removed before `load` returns.
 Translation needs no further archive access.
+
+For a service, run the worker as an unprivileged user in a separate container
+with networking disabled, a read-only model mount, a private size-limited
+temporary directory and CPU, memory and process limits. Give the worker
+`--model-root` pointing at the mount. Let a trusted parent select approved
+models, set request deadlines and terminate a stalled worker. Archive and
+request limits alone cannot bound native parser memory or inference time.
 
 See [verification](docs/verification.md) for reproducible tests, memory
 measurements, dependency versions and limits of the evidence.
