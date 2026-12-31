@@ -8,6 +8,8 @@ import sys
 from . import PairglotError, Runtime, pin_cores
 from ._validation import MAX_THREADS, read_json
 
+_MAX_LINE_BYTES = 16 * 1024**2
+
 
 def _dispatch(runtime, request):
     if not isinstance(request, dict):
@@ -59,8 +61,14 @@ def _reply(runtime, line):
 
 
 def _serve(runtime, source, destination):
-    for line in source:
-        reply, closing = _reply(runtime, line)
+    while line := source.readline(_MAX_LINE_BYTES + 1):
+        if len(line) > _MAX_LINE_BYTES:
+            while line and not line.endswith(b"\n"):
+                line = source.readline(64 * 1024)
+            error = {"code": "InvalidRequest", "message": "Request line exceeds the size limit."}
+            reply, closing = {"ok": False, "error": error}, False
+        else:
+            reply, closing = _reply(runtime, line)
         data = json.dumps(reply, ensure_ascii=False, allow_nan=False)
         destination.write(data.encode("utf-8") + b"\n")
         destination.flush()

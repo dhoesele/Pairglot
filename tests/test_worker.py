@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pairglot import RuntimeClosed, _cpu, pin_cores
 from pairglot.__main__ import _reply, _serve, main
+from pairglot._validation import read_json
 from tests.support import ModelTest
 
 
@@ -108,6 +109,29 @@ class Protocol(ModelTest):
                 self.assertEqual(tokenizer.encoded, pieces)
                 self.assertEqual(self.spacy.load.call_count, int(not flags))
                 self.spacy.load.reset_mock()
+
+    def test_oversized_lines_are_drained_without_parsing_or_closing(self):
+        self.load()
+        limit = 64
+        valid = b'{"op":"loaded_pairs"}'.ljust(limit - 1) + b"\n"
+        oversized = b'{"op":"close"}'.ljust(limit) + b"\n"
+        unterminated = oversized.replace(b"\n", b" ")
+        data = oversized + valid + b" " * 150_000 + oversized + valid + unterminated
+        source, output = io.BytesIO(data), io.BytesIO()
+        with (
+            patch("pairglot.__main__._MAX_LINE_BYTES", limit),
+            patch("pairglot.__main__.read_json", wraps=read_json) as parse,
+            patch.object(source, "readline", wraps=source.readline) as read,
+        ):
+            _serve(self.runtime, source, output)
+        self.assertEqual([call.args[0] for call in parse.call_args_list], [valid, valid])
+        self.assertTrue(all(0 < call.args[0] <= 65536 for call in read.call_args_list))
+        replies = list(map(json.loads, output.getvalue().splitlines()))
+        self.assertEqual(len(replies), 5)
+        for reply in replies[::2]:
+            self.assertEqual(reply["error"]["code"], "InvalidRequest")
+        for reply in replies[1::2]:
+            self.assertEqual(reply, {"ok": True, "result": [["en", "de"]]})
 
     def test_json_lines_recovery_unicode_explicit_close(self):
         path = self.archive()

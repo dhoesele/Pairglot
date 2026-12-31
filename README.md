@@ -133,7 +133,14 @@ without thresholds, flags, retries or quality decisions.
 
 Run `pairglot worker --threads 1` or `python -m pairglot worker --threads 1`.
 Send one UTF-8 JSON object per line on stdin. The worker flushes one JSON reply
-per line on stdout. Encode line breaks in text with JSON escapes.
+per line on stdout. Encode line breaks in `text` with JSON escapes.
+
+The **16 MiB limit** covers the entire encoded JSON request including its line
+ending (the worker translates `text` one sentence at a time by default or one
+nonblank line at a time with `--presegmented`).
+[Per-segment limits](#choosing-segment-lengths) still apply. If a JSON line
+exceeds 16 MiB, the worker discards it through its newline or EOF and sends
+one `InvalidRequest` reply.
 
 ```jsonl
 {"op":"load","path":"models/en-de.argosmodel"}
